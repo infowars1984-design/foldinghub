@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Folding Hub: rare syndrome protein folding</title>
+<style>
+:root{--bg:#f3f1ec;--ink:#1d2433;--mut:#5d6677;--line:#cfcbc0;--card:#fbfaf7;--done:#2f7d5b;--run:#b7791f;--que:#4a6fa5;--bad:#b03a3a}
+@media(prefers-color-scheme:dark){:root{--bg:#161a22;--ink:#e6e8ee;--mut:#98a1b3;--line:#323a4a;--card:#1d222d;--done:#5cc79a;--run:#e0b05a;--que:#7fa3d6;--bad:#e08080}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Georgia,"Iowan Old Style",serif}
+main{max-width:980px;margin:0 auto;padding:32px 20px 64px}
+h1{font-size:2rem;margin:0 0 4px;letter-spacing:-.01em}
+h2{font-size:1.15rem;margin:36px 0 10px}
+p,li{max-width:68ch}
+.sub{color:var(--mut);margin:0 0 24px}
+.sans,input,select,button,table{font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
+.card{background:var(--card);border:1px solid var(--line);padding:16px 18px}
+.bar{display:flex;height:14px;border:1px solid var(--line);background:var(--card)}
+.bar i{display:block}
+.row{display:grid;grid-template-columns:150px 1fr 90px;gap:12px;align-items:center;margin:8px 0;font-size:.92rem}
+.key{display:flex;gap:16px;font:.82rem system-ui,sans-serif;color:var(--mut);margin:6px 0}
+.key b{display:inline-block;width:10px;height:10px;margin-right:5px}
+.tools{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+input,select,button{font-size:.95rem;padding:8px 10px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+input{flex:1;min-width:200px}
+button{cursor:pointer;background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{outline:2px solid var(--que);outline-offset:2px}
+.tablewrap{overflow-x:auto;border:1px solid var(--line)}
+table{border-collapse:collapse;width:100%;font-size:.9rem;background:var(--card)}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+th{font-weight:600;color:var(--mut)}
+.st{font-weight:600}.st.done{color:var(--done)}.st.running{color:var(--run)}.st.queued{color:var(--que)}.st.failed,.st.disputed{color:var(--bad)}
+pre{background:var(--card);border:1px solid var(--line);padding:12px;overflow-x:auto;font-size:.85rem}
+a{color:var(--que)}
+.dl{margin:12px 0 4px;display:flex;gap:8px;flex-wrap:wrap}
+.dl a.btn{display:inline-block;padding:8px 12px;background:var(--ink);color:var(--bg);text-decoration:none;font-weight:600;font-size:.9rem}
+.dl a.btn.o{background:none;color:var(--ink);border:1px solid var(--ink)}
+.tier .card.hit{outline:3px solid var(--que);outline-offset:2px}
+.tier .card small{display:block;color:var(--mut);margin-top:6px}
+.tier{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px;margin-top:12px}
+@media(max-width:600px){.row{grid-template-columns:1fr}}
+[hidden]{display:none!important}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin:24px 0 0;flex-wrap:wrap}
+.tabs button{background:none;color:var(--mut);border:1px solid transparent;border-bottom:none;padding:9px 16px;font-weight:600}
+.tabs button[aria-selected=true]{background:var(--card);color:var(--ink);border-color:var(--line);margin-bottom:-1px;padding-bottom:10px}
+.row b a{color:inherit;text-decoration:none;border-bottom:1px dotted var(--mut)}
+</style>
+</head>
+<body>
+<main>
+<h1>Folding Hub</h1>
+<p class="sub">Volunteer computers predict 3D protein structures for rare genetic syndromes. Every job, finished or waiting, is listed below, and the results are free to download.</p>
+
+<p class="sans"><a href="/downloads.html"><b>Downloads and one-click setup</b></a> &nbsp; <a href="/leaderboard.html">Top 100 helpers</a> &nbsp; <a href="/analysis.html">Analyses</a> &nbsp; <a href="/reports.html">Condition reports</a> &nbsp; <a href="/summary.html">Target summaries</a> &nbsp; <a href="/guides.html">Guide finder</a> &nbsp; <a href="/scientists.html">For scientists</a> &nbsp; <a href="/submit.html">Add jobs</a> &nbsp; <a href="/structure.html">Protein viewer</a> &nbsp; <a href="/request.html">Request a job</a> &nbsp; <a href="/drugs.html">Approved drugs</a> &nbsp; <a href="/about.html">About and cite</a></p>
+<div class="tabs sans" role="tablist">
+  <button role="tab" id="t-help" aria-selected="true" aria-controls="p-help">Getting started</button>
+  <button role="tab" id="t-jobs" aria-selected="false" aria-controls="p-jobs">Jobs</button>
+  <button role="tab" id="t-cond" aria-selected="false" aria-controls="p-cond">Conditions</button>
+</div>
+
+<section id="p-cond" role="tabpanel" hidden>
+<h2>Progress by condition</h2>
+<input id="cq" type="search" placeholder="Find a condition" aria-label="Find a condition" style="width:100%;margin-bottom:10px">
+<div class="key"><span><b style="background:var(--done)"></b>Done</span><span><b style="background:var(--run)"></b>Running</span><span><b style="background:var(--que)"></b>Waiting</span><span><b style="background:var(--bad)"></b>Failed</span></div>
+<div id="stats" class="card sans">Loading…</div>
+</section>
+
+<section id="p-help" role="tabpanel">
+<h2>Getting started</h2>
+<div class="card">
+  <p style="margin-top:0">Check which kind of job your computer can run. This looks only at your graphics card name, and nothing leaves your browser.</p>
+  <button id="scan">Check my computer</button>
+  <p id="scanout" class="sans" style="margin-bottom:0"></p>
+</div>
+<div class="tier">
+  <div class="card" id="tier-a"><b>Tier A: NVIDIA, 24 GB or more</b><br>Runs large and small structure jobs.<div class="dl"><a class="btn" data-os="win" href="/get/FoldingHubHelper.exe">Download for Windows</a><a class="btn" data-os="linux" href="/get/foldinghub-helper-linux">Download for Linux</a><a class="btn" data-os="mac" href="/get/install.sh">Download for Mac</a></div><small>Open the app, click <b>Set up</b> (a large first-time download), then <b>Start helping</b>.</small></div>
+  <div class="card" id="tier-b"><b>Tier B: NVIDIA, 8 to 16 GB</b><br>Runs small jobs, such as a single protein or a protein with a drug.<div class="dl"><a class="btn" data-os="win" href="/get/FoldingHubHelper.exe">Download for Windows</a><a class="btn" data-os="linux" href="/get/foldinghub-helper-linux">Download for Linux</a><a class="btn" data-os="mac" href="/get/install.sh">Download for Mac</a></div><small>Open the app, click <b>Set up</b> (a large first-time download), then <b>Start helping</b>.</small></div>
+  <div class="card" id="tier-c"><b>Tier C: no suitable graphics card</b><br>Cannot run structure jobs, but <b>can run CRISPR checks</b> and drug docking with no graphics card (4 GB of memory or more).<div class="dl"><a class="btn" data-os="win" href="/get/FoldingHubHelper.exe">Download for Windows</a><a class="btn" data-os="linux" href="/get/foldinghub-helper-linux">Download for Linux</a><a class="btn" data-os="mac" href="/get/install.sh">Download for Mac</a></div><small>Open the app, set <b>Work on</b> to "CRISPR checks only", click <b>Set up</b> (a small download), then <b>Start helping</b>. <a href="https://foldingathome.org/start-folding/">Folding@home</a> is a separate project and does not use our job list.<span id="fahnote"></span></small></div>
+</div>
+<p><b>Advanced, without the app:</b> to run jobs yourself (tiers A and B), install Python and Boltz, then download <a href="/worker.py">worker.py</a> and run:</p>
+<pre>pip install requests psutil boltz
+python worker.py --scan            # exact check of your computer
+python worker.py --server <span id="origin"></span> --syndrome PWS</pre>
+<p>Leave out <code>--syndrome</code> to take whichever job is most needed. Stop any time with Ctrl+C. Unfinished jobs go back in the queue.</p>
+<p class="sans"><a href="/downloads.html"><b>More choices: pick one condition, install scripts and datasets</b></a></p>
+</section>
+
+<section id="p-jobs" role="tabpanel" hidden>
+<h2>All jobs</h2>
+<div class="tools">
+  <input id="q" type="search" placeholder="Search by gene, variant, drug or condition" aria-label="Search jobs">
+  <select id="status" aria-label="Status"><option value="">Any status</option><option>queued</option><option>running</option><option>done</option><option>failed</option><option>disputed</option></select>
+  <select id="syn" aria-label="Condition"><option value="">All conditions</option></select>
+  <select id="engine" aria-label="Job family"><option value="">Boltz and CRISPR</option><option value="boltz">Structure jobs (Boltz)</option><option value="crispr">CRISPR checks</option><option value="vina">Drug docking</option></select>
+  <select id="kind" aria-label="Type"><option value="">All types</option><option value="fold">Fold</option><option value="variant">Variant</option><option value="docking">Drug docking</option><option value="control">Control</option></select>
+</div>
+<div class="tablewrap"><table>
+<thead><tr><th>Job</th><th>Condition</th><th>Gene</th><th>Type</th><th>Status</th><th>Key scores</th><th>Result</th></tr></thead>
+<tbody id="rows"><tr><td colspan="7">Loading…</td></tr></tbody></table></div>
+<p class="sans" id="count" style="color:var(--mut);font-size:.85rem"></p>
+</section>
+
+<h2>Read results with care</h2>
+<p>These are computer predictions. Structure and drug-binding scores can look confident when they are wrong, so treat them as ideas for a lab to test. They are not medical information. Jobs marked <b>Control</b> are known binders and decoys that show whether the scores mean anything. Do not upload personal or medical data.</p>
+<p class="sans" style="margin-top:40px"><a href="/privacy.html">Privacy and data</a></p>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+$("origin").textContent=location.origin;
+const el=(t,txt,cls)=>{const e=document.createElement(t);if(txt!=null)e.textContent=txt;if(cls)e.className=cls;return e};
+async function stats(){
+  const r=await (await fetch("/api/stats")).json(), by={};
+  r.rows.forEach(x=>{(by[x.syndrome]??={})[x.status]=x.n});
+  const box=$("stats");box.replaceChildren();
+  const names=Object.keys(by).sort();
+  if(!names.length){box.textContent="No jobs yet. Add some with tools/make_jobs.py.";return}
+  const sel=$("syn");names.forEach(n=>{if(![...sel.options].some(o=>o.value===n))sel.add(new Option(n,n))});
+  names.forEach(n=>{
+    const s=by[n],tot=Object.values(s).reduce((a,b)=>a+b,0),row=el("div",null,"row"),bar=el("div",null,"bar");
+    [["done","--done"],["running","--run"],["queued","--que"],["failed","--bad"]].forEach(([k,c])=>{
+      if(s[k]){const i=el("i");i.style.cssText=`width:${100*s[k]/tot}%;background:var(${c})`;i.title=`${k}: ${s[k]}`;bar.append(i)}});
+    const b=el("b"),a=el("a",n);a.href="#jobs";a.title="Show jobs for this condition";a.onclick=e=>{e.preventDefault();$("syn").value=n;show("jobs");jobs()};b.append(a);
+    row.append(b,bar,el("span",`${s.done||0} / ${tot}`));row.dataset.n=n.toLowerCase();box.append(row)});
+  filt();
+}
+async function jobs(){
+  const p=new URLSearchParams({q:$("q").value,status:$("status").value,syndrome:$("syn").value,kind:$("kind").value,engine:$("engine").value});
+  const r=await (await fetch("/api/jobs?"+p)).json(),tb=$("rows");tb.replaceChildren();
+  if(!r.jobs.length){const tr=el("tr"),td=el("td","No jobs match. Try a shorter search.");td.colSpan=7;tr.append(td);tb.append(tr)}
+  r.jobs.forEach(j=>{
+    const m=j.metrics?JSON.parse(j.metrics):{},tr=el("tr");
+    const sc=[m.iptm!=null&&"ipTM "+(+m.iptm).toFixed(2),m.affinity_pred_value!=null&&"affinity "+(+m.affinity_pred_value).toFixed(2),m.affinity_probability_binary!=null&&"P(bind) "+(+m.affinity_probability_binary).toFixed(2)].filter(Boolean).join(", ");
+    [j.name,j.syndrome,j.gene,j.kind].forEach(v=>tr.append(el("td",v)));
+    tr.append(el("td",j.status,"st "+j.status),el("td",sc||(j.error||"")));
+    const td=el("td");if(j.status==="done"){const a=el("a","Download");a.href=`/api/jobs/${j.id}/result`;td.append(a)}tr.append(td);tb.append(tr)});
+  $("count").textContent=`${r.total} jobs match. Showing the newest ${r.jobs.length}.`;
+}
+let t;["q","status","syn","kind","engine"].forEach(i=>$(i).addEventListener("input",()=>{clearTimeout(t);t=setTimeout(jobs,250)}));
+$("scan").onclick=()=>{
+  let g="";try{const gl=document.createElement("canvas").getContext("webgl"),e=gl.getExtension("WEBGL_debug_renderer_info");g=gl.getParameter(e.UNMASKED_RENDERER_WEBGL)}catch(e){}
+  let msg;
+  if(/NVIDIA/i.test(g)&&/(5090|4090|3090|A6000|A5000|4080|5080|3080 Ti)/i.test(g))msg="Likely tier A. Run the worker for the exact check.";
+  else if(/NVIDIA/i.test(g)&&/(RTX|GTX 16)/i.test(g))msg="Likely tier B. Run the worker for the exact check.";
+  else msg="Likely tier C. Folding@home is the best fit for this computer.";
+  const tier=/NVIDIA/i.test(g)&&/(5090|4090|3090|A6000|A5000|4080|5080|3080 Ti)/i.test(g)?"a":/NVIDIA/i.test(g)&&/(RTX|GTX 16)/i.test(g)?"b":"c";
+  ["a","b","c"].forEach(k=>$("tier-"+k).classList.toggle("hit",k===tier));$("tier-"+tier).scrollIntoView({block:"nearest"});
+  $("scanout").textContent=(g?`Graphics card: ${g}. `:"Could not read your graphics card. ")+msg};
+{ // show only the download button for the visitor's own system (phones and unknown systems see them all)
+  const ua=navigator.userAgent||"",mob=/Android|iPhone|iPad|Mobile/i.test(ua);
+  const os=mob?"":/Windows/i.test(ua)?"win":/Mac/i.test(ua)?"mac":/Linux|X11/i.test(ua)?"linux":"";
+  if(os)document.querySelectorAll(".dl a[data-os]").forEach(a=>{if(a.dataset.os!==os)a.hidden=true});
+}
+function show(n){
+  ["help","jobs","cond"].forEach(k=>{const on=k===n;$("p-"+k).hidden=!on;$("t-"+k).setAttribute("aria-selected",on)});
+  try{history.replaceState(null,"","#"+n)}catch(e){}
+}
+["help","jobs","cond"].forEach(k=>$("t-"+k).onclick=()=>show(k));
+function filt(){const q=$("cq").value.toLowerCase();document.querySelectorAll("#stats .row").forEach(r=>r.hidden=!!q&&!(r.dataset.n||"").includes(q))}
+$("cq").addEventListener("input",filt);
+{const h=(location.hash||"").slice(1);if(["jobs","cond","help"].includes(h))show(h)}
+stats();jobs();setInterval(()=>{stats();jobs()},60000);
+</script>
+<script>
+fetch("/api/site").then(function(r){return r.json()}).then(function(d){
+  if(!d.fah_team) return;
+  document.getElementById("fahnote").innerHTML=" Join our Folding@home team: <b>"+d.fah_team+"</b>.";
+}).catch(function(){});
+</script>
+</body>
+</html>

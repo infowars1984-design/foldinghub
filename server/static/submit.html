@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Add jobs: Folding Hub</title>
+<style>
+:root{--bg:#f6f6f4;--ink:#1f2328;--mut:#5b6370;--line:#c9c9c3;--card:#fff;--ok:#1f6b4a;--bad:#a12f2f;--link:#2f5d8a}
+@media(prefers-color-scheme:dark){:root{--bg:#16181d;--ink:#e8eaee;--mut:#a0a8b6;--line:#363b46;--card:#1e2128;--ok:#5cc79a;--bad:#e08080;--link:#8fb4e3}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:760px;margin:0 auto;padding:32px 20px 64px}
+h1{font-size:2rem;margin:0 0 8px;line-height:1.15}
+a{color:var(--link)}
+.mut{color:var(--mut)}
+label{display:block;font-weight:600;margin:20px 0 4px}
+small{display:block;color:var(--mut);margin-bottom:6px}
+input,select,textarea,button{font:inherit;padding:10px 12px;border:1px solid var(--line);background:var(--card);color:var(--ink);width:100%}
+textarea{min-height:130px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.88rem}
+.btns{display:flex;gap:10px;margin-top:24px;flex-wrap:wrap}
+button{width:auto;cursor:pointer;background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:500;padding:12px 22px}
+button.o{background:transparent;color:var(--ink)}
+input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-visible,a:focus-visible{outline:2px solid var(--link);outline-offset:2px}
+#msg{margin-top:20px;padding:12px 14px;border:1px solid var(--line);background:var(--card);display:none}
+.note{background:var(--card);border:1px solid var(--line);padding:14px 16px;margin-top:24px}
+</style>
+</head>
+<body>
+<main>
+<p><a href="/guides.html">Guide finder</a> &nbsp; <a href="/analysis.html">Analyses</a> &nbsp; <a href="/">Back to the dashboard</a></p>
+<h1>Add jobs</h1>
+<p class="mut">For researchers with an access key. Paste sequences and we build the jobs for you. Volunteers run them, and results appear on the dashboard.</p>
+
+<label for="key">Access key</label>
+<small>Issued by the site admin. Need one? Contact [your email].</small>
+<input id="key" type="password" autocomplete="off">
+
+<label for="syn">Condition</label>
+<select id="syn"></select>
+
+<label for="gene">Gene (optional)</label>
+<input id="gene" placeholder="For example MAGEL2">
+
+<label for="kind">Job type</label>
+<select id="kind">
+  <option value="variant">Variant: a changed version of a protein (compared with the wild type automatically)</option>
+  <option value="fold">Fold: a normal protein or complex</option>
+  <option value="docking">Drug binding with Boltz-2: protein plus a compound (needs graphics cards; for plain computers use Drug docking below)</option>
+  <option value="control">Control: known binders or decoys (name them pos_... and neg_... for an automatic trust check)</option>
+</select>
+
+<details style="margin-top:20px"><summary><b>Build variants from a reference sequence</b></summary>
+<label for="ref">Reference protein (FASTA or plain sequence)</label>
+<textarea id="ref"></textarea>
+<label for="chg">Changes, one per line</label>
+<small>Examples: R100W (swap), Q200* (stop, the protein ends before 200), trunc:500 (keep the first 500 residues). Numbers follow your reference sequence.</small>
+<textarea id="chg" style="min-height:80px"></textarea>
+<div class="btns"><button class="o" id="bv" type="button">Fill the sequences box</button></div></details>
+
+<label for="fasta">Protein sequences (FASTA)</label>
+<small>One or more proteins. Each becomes its own job. Add the normal version next to every variant so results can be compared.</small>
+<textarea id="fasta" placeholder=">MAGEL2_wildtype&#10;MKL...&#10;>MAGEL2_variant1&#10;MKL..."></textarea>
+
+<label for="partner">Partner protein (optional)</label>
+<small>Add one sequence to model each protein above together with a partner, such as USP7 or TRIM27.</small>
+<textarea id="partner" placeholder=">USP7&#10;MNHQ..."></textarea>
+
+<label for="lig">Compounds (drug docking and controls only)</label>
+<small>One per line as name,SMILES. Include known binders and decoys so the screen can be judged.</small>
+<textarea id="lig" placeholder="known_binder_1,CC(=O)Oc1ccccc1C(=O)O"></textarea>
+
+<div class="btns">
+  <button class="o" id="prev" type="button">Preview</button>
+  <button id="go" type="button">Add jobs</button>
+</div>
+<div id="msg" role="status"></div>
+
+<h2 id="crispr" style="margin-top:44px">CRISPR off-target check</h2>
+<p class="mut">Searches the human reference genome (hg38) for every place each guide could also bind, up to the number of mismatches you choose. The work is split by chromosome and run by volunteer computers (no graphics card needed). When every piece has finished, the site merges them into one ranked table on the <a href="/analysis.html">Analyses</a> page. Uses the access key, condition and gene above.</p>
+<label for="csys">Cas system</label>
+<select id="csys"><option value="SpCas9">SpCas9 (PAM NGG, 20 letters)</option><option value="SaCas9">SaCas9 (PAM NNGRRT, 21 letters)</option><option value="Cas12a">Cas12a (PAM TTTV, 20 letters)</option></select>
+<label for="cmm">Most mismatches to look for</label>
+<small>3 is a good start. 4 finds more places but makes bigger results and takes longer.</small>
+<select id="cmm"><option>0</option><option>1</option><option>2</option><option selected>3</option><option>4</option></select>
+<label for="cchr">Chromosomes</label>
+<small>Type all, or a list such as chr15,chrX. All is 24 jobs per 20 guides.</small>
+<input id="cchr" value="all">
+<label for="cg">Guides (one per line: name,SEQUENCE or just the sequence)</label>
+<small>Up to 100 guides. The Guide finder page can send its candidates here.</small>
+<textarea id="cg" placeholder="gA,GACGTTACCGGATTACGATC"></textarea>
+<div class="btns"><button class="o" id="cprev" type="button">Preview</button><button id="cgo" type="button">Add CRISPR jobs</button></div>
+<div id="cmsg" role="status" style="margin-top:20px;padding:12px 14px;border:1px solid var(--line);background:var(--card);display:none"></div>
+
+<h2 id="dock" style="margin-top:44px">Drug docking (AutoDock Vina)</h2>
+<p class="mut">Tries to fit each compound into a pocket of a protein structure and gives a predicted binding energy. It runs on ordinary computers (no graphics card), so it uses the volunteers that cannot run structure jobs. When every piece has finished, the compounds are ranked on the <a href="/analysis.html">Analyses</a> page. Uses the access key, condition and gene above.
+Vina scores are rough. <b>Always include known binders (name them pos_...) and known non-binders (name them neg_...)</b>: the site then tells you whether the screen can tell them apart, and whether it is only measuring molecule size.</p>
+<label for="dfile">Protein structure (PDB format)</label>
+<small>From the AlphaFold database or the Protein Data Bank. Only the standard protein atoms are kept; water, ligands and ions are removed. Up to 1.5 MB.</small>
+<input id="dfile" type="file" accept=".pdb,.ent,.txt">
+<textarea id="drec" placeholder="...or paste the PDB text here" style="min-height:70px"></textarea>
+<label for="dchains">Chains to keep (optional)</label>
+<input id="dchains" placeholder="A">
+<label for="dsite">Where to dock</label>
+<small>A 3-letter ligand code that is in the file (such as STI), or residues such as A:290,A:315,A:381. Or leave this empty and give the centre below.</small>
+<input id="dsite" placeholder="STI  or  A:290,A:315">
+<label for="dcen">Or the centre of the search box (x, y, z in angstroms)</label>
+<input id="dcen" placeholder="15.6, 53.4, 15.5">
+<label for="dsize">Box size (angstroms, 8 to 40)</label>
+<input id="dsize" value="22">
+<label for="dex">Thoroughness (4 to 16)</label>
+<small>8 is the usual setting. Higher is slower.</small>
+<input id="dex" value="8">
+<label for="dlig">Compounds (one per line: name,SMILES)</label>
+<small>Up to 2000. Name known binders pos_aspirin,... and known non-binders neg_water,... A compound library file can be prepared with tools/compound_library.py.</small>
+<textarea id="dlig" placeholder="pos_imatinib,Cc1ccc(NC(=O)c2ccc(CN3CCN(C)CC3)cc2)cc1Nc1nccc(-c2cccnc2)n1&#10;neg_caffeine,Cn1cnc2c1c(=O)n(C)c(=O)n2C"></textarea>
+<div class="btns"><button class="o" id="dprev" type="button">Preview</button><button id="dgo" type="button">Add docking jobs</button></div>
+<div id="dmsg" role="status" style="margin-top:20px;padding:12px 14px;border:1px solid var(--line);background:var(--card);display:none"></div>
+
+<div class="note">
+  <b>Before you submit</b>
+  <ul>
+    <li>Use public sequences only. Never include patient names, genetic reports or medical data.</li>
+    <li>Sequences are sent to a public alignment server when volunteers run the jobs.</li>
+    <li>Scores are predictions to prioritize lab work. They do not show that a variant or compound is harmful or helpful.</li>
+    <li>Up to 200 jobs per submission. Longer proteins need larger graphics cards, so trim to the region you care about.</li>
+  </ul>
+</div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+fetch("/api/syndromes").then(r=>r.json()).then(rows=>{
+  const g={};rows.forEach(r=>(g[r.cluster]??=[]).push(r.name));
+  const sel=$("syn");
+  Object.keys(g).sort().forEach(c=>{const og=document.createElement("optgroup");og.label=c;
+    g[c].sort().forEach(n=>og.append(new Option(n,n)));sel.append(og)});
+  if(!rows.length)sel.append(new Option("No condition list found. Add data/syndromes.csv",""));
+});
+async function send(dry){
+  const m=$("msg");m.style.display="block";m.style.color="var(--ink)";m.textContent="Working…";
+  const body={syndrome:$("syn").value,gene:$("gene").value,kind:$("kind").value,fasta:$("fasta").value,
+              partner:$("partner").value,ligands:$("lig").value,dry_run:dry};
+  try{
+    const r=await fetch("/api/submit",{method:"POST",headers:{"Content-Type":"application/json","X-Researcher-Key":$("key").value},body:JSON.stringify(body)});
+    const d=await r.json();
+    if(!r.ok){m.style.color="var(--bad)";m.textContent=typeof d.detail==="string"?d.detail:"Something is wrong with the form. Check each field.";return}
+    m.style.color="var(--ok)";
+    m.textContent=dry?`This would create ${d.jobs} jobs, for example ${d.example}. The largest needs a graphics card with ${d.largest_min_vram_gb} GB or more.`
+                     :`Added ${d.added} jobs. They are now in the queue on the dashboard.`;
+  }catch(e){m.style.color="var(--bad)";m.textContent="Could not reach the server. Try again in a minute."}
+}
+$("bv").onclick=async()=>{const m=$("msg");m.style.display="block";m.style.color="var(--ink)";m.textContent="Working…";
+ const r=await fetch("/api/variants",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({sequence:$("ref").value,changes:$("chg").value,name:$("gene").value||"protein"})});
+ const d=await r.json();
+ if(!r.ok){m.style.color="var(--bad)";m.textContent=typeof d.detail==="string"?d.detail:"Check the reference sequence.";return}
+ $("fasta").value=d.fasta;
+ m.style.color=d.errors.length?"var(--bad)":"var(--ok)";
+ m.textContent=d.errors.length?"Some changes were skipped: "+d.errors.join("; "):"Filled the sequences box. The normal version is first."};
+$("prev").onclick=()=>send(true);$("go").onclick=()=>send(false);
+
+async function csend(dry){
+  const m=$("cmsg");m.style.display="block";m.style.color="var(--ink)";m.textContent="Working…";
+  const body={syndrome:$("syn").value,gene:$("gene").value,system:$("csys").value,guides:$("cg").value,max_mismatches:+$("cmm").value,chromosomes:$("cchr").value||"all",dry_run:dry};
+  try{
+    const r=await fetch("/api/submit-crispr",{method:"POST",headers:{"Content-Type":"application/json","X-Researcher-Key":$("key").value},body:JSON.stringify(body)});
+    const d=await r.json();
+    if(!r.ok){m.style.color="var(--bad)";m.textContent=typeof d.detail==="string"?d.detail:"Something is wrong with the form. Check each field.";return}
+    m.style.color="var(--ok)";
+    m.textContent=dry?`This would create ${d.jobs} jobs for ${d.guides} guides on ${d.chromosomes} chromosome(s).`:`Added ${d.added} jobs for ${d.guides} guides. When they all finish, the ranked table appears on the Analyses page.`;
+  }catch(e){m.style.color="var(--bad)";m.textContent="Could not reach the server. Try again in a minute."}
+}
+$("cprev").onclick=()=>csend(true);$("cgo").onclick=()=>csend(false);
+try{const p=JSON.parse(sessionStorage.getItem("offtarget")||"null");if(p){$("cg").value=p.lines;$("csys").value=p.system;sessionStorage.removeItem("offtarget")}}catch(e){}
+$("dfile").onchange=async e=>{const f=e.target.files[0];if(f){$("drec").value=await f.text()}};
+async function dsend(dry){
+  const m=$("dmsg");m.style.display="block";m.style.color="var(--ink)";m.textContent="Working…";
+  const cen=$("dcen").value.split(/[ ,;]+/).filter(Boolean).map(Number);
+  const body={syndrome:$("syn").value,gene:$("gene").value,receptor:$("drec").value,chains:$("dchains").value,site:$("dsite").value,
+              center:cen.length===3&&cen.every(v=>!isNaN(v))?cen:[],size:+$("dsize").value||22,exhaustiveness:+$("dex").value||8,ligands:$("dlig").value,dry_run:dry};
+  try{
+    const r=await fetch("/api/submit-vina",{method:"POST",headers:{"Content-Type":"application/json","X-Researcher-Key":$("key").value},body:JSON.stringify(body)});
+    const d=await r.json();
+    if(!r.ok){m.style.color="var(--bad)";m.textContent=typeof d.detail==="string"?d.detail:"Something is wrong with the form. Check each field.";return}
+    const ctl=d.controls.positive>=3&&d.controls.negative>=3?"":" Warning: fewer than 3 known binders (pos_) or non-binders (neg_), so the ranking cannot be checked.";
+    m.style.color=d.controls.positive>=3&&d.controls.negative>=3?"var(--ok)":"var(--bad)";
+    m.textContent=(dry?`This would create ${d.jobs} jobs for ${d.compounds} compounds. Search box centre: ${d.center.join(", ")} (${d.center_from}).`
+                      :`Added ${d.added} jobs for ${d.compounds} compounds. When they all finish, the ranking appears on the Analyses page.`)+ctl;
+  }catch(e){m.style.color="var(--bad)";m.textContent="Could not reach the server. Try again in a minute."}
+}
+$("dprev").onclick=()=>dsend(true);$("dgo").onclick=()=>dsend(false);
+</script>
+</body>
+</html>

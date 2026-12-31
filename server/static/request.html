@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Request a job: Folding Hub</title>
+<style>
+:root{--bg:#f6f6f4;--ink:#1f2328;--mut:#5b6370;--line:#c9c9c3;--card:#fff;--link:#2f5d8a;--warn:#fff4d6;--warnl:#d9b95a}
+@media(prefers-color-scheme:dark){:root{--bg:#16181d;--ink:#e8eaee;--mut:#a0a8b6;--line:#363b46;--card:#1e2128;--link:#8fb4e3;--warn:#3a3320;--warnl:#7a6a30}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:860px;margin:0 auto;padding:32px 20px 64px}
+h1{font-size:2rem;margin:0 0 8px;line-height:1.15}
+h2{font-size:1.15rem;margin:26px 0 6px}
+a{color:var(--link)}.mut{color:var(--mut)}
+.banner{background:var(--warn);border:1px solid var(--warnl);padding:12px 16px;margin:14px 0}
+.card{background:var(--card);border:1px solid var(--line);padding:14px 18px;margin:12px 0}
+a.row{display:block;text-decoration:none;color:var(--ink)}a.row:hover{border-color:var(--link)}
+.btn{display:inline-block;padding:10px 18px;background:var(--ink);color:var(--bg);text-decoration:none;font-weight:500;margin:6px 8px 6px 0}
+table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);font-size:.84rem}
+th,td{padding:5px 9px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top;word-break:break-word}th{font-weight:600;color:var(--mut)}
+.wide{overflow-x:auto}ul{padding-left:20px;margin:6px 0}li{margin:3px 0}
+@media print{.noprint{display:none}body{background:#fff;color:#000}.card,table{border-color:#999}}
+a:focus-visible{outline:2px solid var(--link);outline-offset:2px}
+
+label{display:block;margin:14px 0 4px;font-weight:600}
+input,select,textarea{width:100%;max-width:520px;padding:9px 10px;font:inherit;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+button{padding:10px 18px;font:inherit;font-weight:500;background:var(--ink);color:var(--bg);border:0;cursor:pointer;margin:6px 8px 6px 0}
+button.alt{background:transparent;color:var(--ink);border:1px solid var(--line)}
+.err{color:#b3261e}.ok{color:#1d7a3b}
+</style>
+</head>
+<body>
+<main>
+<p class="noprint"><a href="/">&larr; Folding Hub</a> &nbsp; <a href="/summary.html">Target summaries</a> &nbsp; <a href="/about.html">About and how to cite</a></p>
+<div id="app">
+<h1>Request a job</h1>
+<p>Name a gene and what you want. The site owner checks the request, and if it is approved the job is built from public databases and queued for volunteers. You then get a one-page summary and downloadable tables. No account is needed.</p>
+<div class="banner"><b>Public data only.</b> Do not enter patient names, genetic results or anything about a person. Requests use gene symbols and public sequences. The contact line is optional and is seen only by the site owner.</div>
+<form id="f">
+<label for="syn">Condition</label><select id="syn" required></select>
+<label for="gene">Gene symbol</label><input id="gene" maxlength="15" required placeholder="for example MAGEL2" pattern="[A-Za-z0-9-]{1,15}" autocomplete="off">
+<label for="task">What do you want?</label>
+<select id="task"><option value="guides">CRISPR guide candidates with off-target checks</option><option value="dock">Drug docking: approved drugs against this protein, with controls</option><option value="fold">Protein structure prediction (needs a computer with a graphics card)</option></select>
+<div id="rg"><label for="region">Region for guides</label><select id="region"><option value="promoter">Promoter (around the start of the gene)</option><option value="exons">First exons</option><option value="gene">Start of the gene body</option></select></div>
+<label for="contact">Contact, optional (email)</label><input id="contact" maxlength="200" autocomplete="off">
+<label for="note">Note, optional</label><textarea id="note" rows="3" maxlength="1000"></textarea>
+<p><button type="submit">Send request</button></p><p id="msg" role="status"></p>
+</form>
+<p class="mut">Docking only works if the protein has an experimental structure with a drug-like molecule bound, and prediction is queued for computers with a graphics card, so these may take longer.</p>
+</div>
+</main>
+<script>
+const esc=s=>String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const $=id=>document.getElementById(id);
+
+const id=new URLSearchParams(location.search).get("id");
+async function status(){
+ const r=await fetch("/api/requests/"+encodeURIComponent(id)); if(!r.ok){$("app").innerHTML="<h1>Request not found</h1><p><a href='/request.html'>Make a request</a></p>";return}
+ const d=await r.json(); const lab={pending:"Waiting for the site owner",approved:"Approved and queued",declined:"Not taken up",error:"Could not be set up"}[d.status]||d.status;
+ let h=`<h1>Request ${d.id}</h1><div class="card"><b>${esc(lab)}</b><br>${esc(d.task_label)}: ${esc(d.gene)}${d.region?" ("+esc(d.region)+")":""}<br><span class="mut">${esc(d.syndrome)}. Sent ${esc(d.created)}.</span>`;
+ if(d.message)h+=`<p>${esc(d.message)}</p>`;
+ if(d.summary_key)h+=`<p><a class="btn" href="/summary.html?t=${encodeURIComponent(d.summary_key)}">Open the summary page</a></p>`;
+ h+="</div><p class='mut'>Bookmark this page to check back. Results appear on the summary page once volunteers finish the jobs.</p><p><a href='/request.html'>Make another request</a></p>";
+ $("app").innerHTML=h;
+}
+if(id)status().catch(e=>{$("app").innerHTML="<p>Could not load: "+esc(e)+"</p>"});
+else{
+ fetch("/api/syndromes").then(r=>r.json()).then(rows=>{const s=$("syn");rows.forEach(x=>s.append(new Option(x.name,x.name)));const q=new URLSearchParams(location.search).get("syndrome");if(q)s.value=q});
+ const P=new URLSearchParams(location.search);if(P.get("gene"))$("gene").value=P.get("gene").toUpperCase();if(["guides","fold","dock"].includes(P.get("task"))){$("task").value=P.get("task");$("rg").hidden=P.get("task")!=="guides"}
+ $("task").onchange=()=>{$("rg").hidden=$("task").value!=="guides"};
+ $("f").onsubmit=async e=>{e.preventDefault();$("msg").className="";$("msg").textContent="Sending...";
+  const r=await fetch("/api/requests",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({syndrome:$("syn").value,gene:$("gene").value,task:$("task").value,region:$("region").value,contact:$("contact").value,note:$("note").value})});
+  const d=await r.json().catch(()=>({}));
+  if(r.ok){location.href=d.status_url;return}
+  $("msg").className="err";$("msg").textContent=typeof d.detail==="string"?d.detail:"Could not send that request. Check the fields.";};
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,20 @@
+services:
+  hub:
+    build: .
+    restart: unless-stopped
+    environment:
+      ADMIN_TOKEN: ${ADMIN_TOKEN:?set ADMIN_TOKEN in .env}
+      TRUST_PROXY: "1"
+      REPLICAS: ${REPLICAS:-2}
+      PUBLIC_URL: ${PUBLIC_URL:-}
+    volumes:
+      - ${DATA_DIR:-./hubdata}:/data
+    ports:
+      - "127.0.0.1:8000:8000"
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    profiles: ["tunnel"]
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}

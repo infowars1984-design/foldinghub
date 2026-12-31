@@ -1,0 +1,33 @@
+# secrets and local settings
+.env
+*.pem
+# runtime data, caches and results
+data/cache/
+data/afdb/
+data/results/
+data/downloads/
+server/data/
+*.db
+*.db-wal
+*.db-shm
+campaign/
+hubdata/
+# logs and result files
+*.log
+*-result.txt
+*-run.txt
+# build output and environments
+build/
+dist/
+build-venv/
+.venv/
+venv/
+__pycache__/
+*.pyc
+*.exe
+*.zip
+# editors and OS
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store

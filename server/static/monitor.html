@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Server monitor: Folding Hub</title>
+<style>
+:root{--bg:#f3f1ec;--ink:#1d2433;--mut:#5d6677;--line:#cfcbc0;--card:#fbfaf7;--ok:#2f7d5b;--warn:#b7791f;--bad:#b03a3a;--acc:#4a6fa5}
+@media(prefers-color-scheme:dark){:root{--bg:#161a22;--ink:#e6e8ee;--mut:#98a1b3;--line:#323a4a;--card:#1d222d;--ok:#5cc79a;--warn:#e0b05a;--bad:#e08080;--acc:#7fa3d6}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:980px;margin:0 auto;padding:28px 20px 56px}
+h1{font:600 1.7rem Georgia,serif;margin:0 0 4px}
+.sub{color:var(--mut);margin:0 0 20px}
+a{color:var(--acc)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px}
+.card{background:var(--card);border:1px solid var(--line);padding:14px 16px}
+.card h2{font-size:.78rem;letter-spacing:.06em;text-transform:uppercase;color:var(--mut);margin:0 0 6px;font-weight:600}
+.big{font-size:1.8rem;font-weight:600;line-height:1.1}
+.small{color:var(--mut);font-size:.85rem}
+.meter{height:10px;border:1px solid var(--line);margin:8px 0 4px;background:var(--bg)}
+.meter i{display:block;height:100%;background:var(--ok)}
+.meter i.warn{background:var(--warn)}.meter i.bad{background:var(--bad)}
+svg{width:100%;height:46px;display:block;margin-top:6px}
+svg polyline{fill:none;stroke:var(--acc);stroke-width:1.6;vector-effect:non-scaling-stroke}
+.cores{display:grid;grid-template-columns:repeat(auto-fill,minmax(14px,1fr));gap:3px;margin-top:8px}
+.cores b{display:block;height:22px;background:var(--bg);border:1px solid var(--line);position:relative}
+.cores b i{position:absolute;left:0;right:0;bottom:0;background:var(--acc)}
+.bar{display:flex;gap:8px;margin:0 0 16px;flex-wrap:wrap;align-items:center}
+input,button{font:inherit;padding:8px 10px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+button{background:var(--ink);color:var(--bg);border-color:var(--ink);cursor:pointer}
+#msg{padding:10px 14px;border:1px solid var(--line);background:var(--card);margin-bottom:14px}
+#msg.bad{border-color:var(--bad);color:var(--bad)}
+table{border-collapse:collapse;width:100%;font-size:.9rem}
+td{padding:3px 0;border-bottom:1px solid var(--line)}td:last-child{text-align:right}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<h1>Server monitor</h1>
+<p class="sub">Live load on the computer running Folding Hub. Open this page on the server itself: <code>http://localhost:8000/monitor.html</code>. It does not work through the public site, on purpose. <a href="/">Back to the dashboard</a></p>
+
+<div class="bar" id="login">
+  <input id="tok" type="password" placeholder="Admin token (from the .env file)" aria-label="Admin token" autocomplete="off" style="min-width:280px">
+  <button id="go">Start monitoring</button>
+</div>
+<div id="msg" hidden></div>
+
+<div class="grid" id="grid" hidden>
+  <div class="card"><h2>Processor</h2><div class="big" id="cpu">0%</div><div class="small" id="cpus"></div><div class="meter"><i id="cpub"></i></div><svg viewBox="0 0 120 40" preserveAspectRatio="none"><polyline id="cpuh" points=""/></svg><div class="cores" id="cores"></div></div>
+  <div class="card"><h2>Memory</h2><div class="big" id="ram">0%</div><div class="small" id="rams"></div><div class="meter"><i id="ramb"></i></div><svg viewBox="0 0 120 40" preserveAspectRatio="none"><polyline id="ramh" points=""/></svg></div>
+  <div class="card"><h2>Disk (data folder)</h2><div class="big" id="dsk">0%</div><div class="small" id="dsks"></div><div class="meter"><i id="dskb"></i></div><div class="small" id="dskp"></div></div>
+  <div class="card"><h2>Network</h2><div class="big" id="net">0</div><div class="small" id="nets"></div><svg viewBox="0 0 120 40" preserveAspectRatio="none"><polyline id="neth" points=""/></svg></div>
+  <div class="card" id="gpucard" hidden><h2>Graphics cards</h2><div id="gpus"></div></div>
+  <div class="card"><h2>Folding Hub</h2><table id="hub"></table></div>
+  <div class="card"><h2>Server program</h2><table id="proc"></table></div>
+</div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const fmtB=n=>{if(n==null)return"?";const u=["B","KB","MB","GB","TB"];let i=0;while(n>=1024&&i<4){n/=1024;i++}return n.toFixed(i?1:0)+" "+u[i]};
+const fmtR=n=>fmtB(n)+"/s";
+const fmtT=s=>{s=Math.floor(s);const d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);return(d?d+"d ":"")+(h?h+"h ":"")+m+"m"};
+const lvl=p=>p>=90?"bad":p>=70?"warn":"";
+const hist={cpu:[],ram:[],net:[]};
+function push(k,v){hist[k].push(v);if(hist[k].length>60)hist[k].shift()}
+function spark(id,arr,max){const m=max||Math.max(1,...arr);$(id).setAttribute("points",arr.map((v,i)=>`${(i/59*120).toFixed(1)},${(38-Math.min(v,m)/m*36).toFixed(1)}`).join(" "))}
+function meter(id,p){const e=$(id);e.style.width=Math.min(100,p)+"%";e.className=lvl(p)}
+function rows(tb,list){tb.replaceChildren();list.forEach(([a,b])=>{const tr=document.createElement("tr"),x=document.createElement("td"),y=document.createElement("td");x.textContent=a;y.textContent=b;tr.append(x,y);tb.append(tr)})}
+function say(t,bad){const m=$("msg");m.textContent=t;m.hidden=!t;m.className=bad?"bad":""}
+let timer=null,tok="";
+async function tick(){
+  let r;
+  try{r=await fetch("/api/admin/monitor",{headers:{"X-Admin-Token":tok}})}catch(e){say("Cannot reach the server.",1);return}
+  if(r.status===403){say("This page only works on the server computer itself, not through the public website. Open http://localhost:8000/monitor.html there.",1);stop();return}
+  if(r.status===401){say("That admin token was not accepted.",1);stop();$("login").hidden=false;$("grid").hidden=true;try{sessionStorage.removeItem("tok")}catch(e){}return}
+  if(r.status===429){say("Slow down: too many requests. Waiting.");return}
+  if(!r.ok){say("Server error "+r.status,1);return}
+  const d=await r.json();say("");$("grid").hidden=false;$("login").hidden=true;
+  if(!d.psutil)say("Add detail by installing psutil: run start-server.bat again (it installs it). Showing basic numbers only.");
+  if(d.cpu){
+    $("cpu").textContent=d.cpu.percent.toFixed(0)+"%";$("cpus").textContent=d.cpu.cores+" logical cores";meter("cpub",d.cpu.percent);push("cpu",d.cpu.percent);spark("cpuh",hist.cpu,100);
+    const c=$("cores");c.replaceChildren();d.cpu.per_core.forEach(v=>{const b=document.createElement("b"),i=document.createElement("i");i.style.height=v+"%";b.title=v.toFixed(0)+"%";b.append(i);c.append(b)});
+    $("ram").textContent=d.ram.percent.toFixed(0)+"%";$("rams").textContent=fmtB(d.ram.used)+" of "+fmtB(d.ram.total)+(d.swap.used?"  |  swap "+fmtB(d.swap.used):"");meter("ramb",d.ram.percent);push("ram",d.ram.percent);spark("ramh",hist.ram,100);
+    $("net").textContent=fmtR(d.net.down_bps)+" down";$("nets").textContent=fmtR(d.net.up_bps)+" up";push("net",d.net.down_bps+d.net.up_bps);spark("neth",hist.net);
+    rows($("proc"),[["Memory used",fmtB(d.proc.rss)],["Processor",d.proc.cpu_percent.toFixed(0)+"%"],["Threads",String(d.proc.threads)],["Running for",fmtT(d.uptime_s)],["Computer on for",fmtT(d.boot_s)]]);
+  }else{rows($("proc"),[["Running for",fmtT(d.uptime_s)]])}
+  const dp=d.disk.used/d.disk.total*100;$("dsk").textContent=dp.toFixed(0)+"%";$("dsks").textContent=fmtB(d.disk.free)+" free of "+fmtB(d.disk.total);meter("dskb",dp);$("dskp").textContent=d.disk.path;
+  $("gpucard").hidden=!d.gpus.length;const g=$("gpus");g.replaceChildren();
+  d.gpus.forEach(x=>{const w=document.createElement("div");w.style.marginBottom="10px";
+    const t=document.createElement("div");t.textContent=x.name;t.style.fontWeight="600";
+    const s=document.createElement("div");s.className="small";s.textContent=`${x.util!=null?x.util.toFixed(0):"?"}% busy | ${fmtB((x.mem_used_mb||0)*1048576)} of ${fmtB((x.mem_total_mb||0)*1048576)} | ${x.temp_c!=null?x.temp_c+" C":"?"} | ${x.power_w!=null?x.power_w.toFixed(0)+" W":"?"}`;
+    const m=document.createElement("div");m.className="meter";const i=document.createElement("i");const p=x.util||0;i.style.width=p+"%";i.className=lvl(p);m.append(i);w.append(t,s,m);g.append(w)});
+  const j=d.hub.jobs||{};
+  rows($("hub"),[["Jobs waiting",String(j.queued||0)],["Jobs running",String(j.running||0)],["Jobs done",String(j.done||0)],["Jobs failed or disputed",String((j.failed||0)+(j.disputed||0))],["Runs in progress",String(d.hub.runs_running)],["Helpers seen, last 15 min",String(d.hub.helpers_15min)],["Database size",fmtB(d.hub.db_bytes)],["Results stored",fmtB(d.hub.results_bytes)]]);
+}
+function stop(){clearInterval(timer);timer=null}
+function start(t){tok=t;try{sessionStorage.setItem("tok",t)}catch(e){}stop();tick();timer=setInterval(tick,4000)}
+$("go").onclick=()=>{const t=$("tok").value.trim();if(t){$("tok").value="";start(t)}};
+$("tok").addEventListener("keydown",e=>{if(e.key==="Enter")$("go").click()});
+try{const t=sessionStorage.getItem("tok");if(t)start(t)}catch(e){}
+</script>
+</body>
+</html>

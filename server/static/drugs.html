@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Approved drugs: Folding Hub</title>
+<style>
+:root{--bg:#f6f6f4;--ink:#1f2328;--mut:#5b6370;--line:#c9c9c3;--card:#fff;--link:#2f5d8a;--warn:#fff4d6;--warnl:#d9b95a}
+@media(prefers-color-scheme:dark){:root{--bg:#16181d;--ink:#e8eaee;--mut:#a0a8b6;--line:#363b46;--card:#1e2128;--link:#8fb4e3;--warn:#3a3320;--warnl:#7a6a30}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:860px;margin:0 auto;padding:32px 20px 64px}
+h1{font-size:2rem;margin:0 0 8px;line-height:1.15}
+h2{font-size:1.15rem;margin:26px 0 6px}
+a{color:var(--link)}.mut{color:var(--mut)}
+.banner{background:var(--warn);border:1px solid var(--warnl);padding:12px 16px;margin:14px 0}
+.card{background:var(--card);border:1px solid var(--line);padding:14px 18px;margin:12px 0}
+a.row{display:block;text-decoration:none;color:var(--ink)}a.row:hover{border-color:var(--link)}
+.btn{display:inline-block;padding:10px 18px;background:var(--ink);color:var(--bg);text-decoration:none;font-weight:500;margin:6px 8px 6px 0}
+table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);font-size:.84rem}
+th,td{padding:5px 9px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top;word-break:break-word}th{font-weight:600;color:var(--mut)}
+.wide{overflow-x:auto}ul{padding-left:20px;margin:6px 0}li{margin:3px 0}
+@media print{.noprint{display:none}body{background:#fff;color:#000}.card,table{border-color:#999}}
+a:focus-visible{outline:2px solid var(--link);outline-offset:2px}
+
+label{display:block;margin:14px 0 4px;font-weight:600}
+input,select,textarea{width:100%;max-width:520px;padding:9px 10px;font:inherit;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+button{padding:10px 18px;font:inherit;font-weight:500;background:var(--ink);color:var(--bg);border:0;cursor:pointer;margin:6px 8px 6px 0}
+button.alt{background:transparent;color:var(--ink);border:1px solid var(--line)}
+.err{color:#b3261e}.ok{color:#1d7a3b}
+</style>
+</head>
+<body><main>
+<p class="noprint"><a href="/">&larr; Folding Hub</a></p>
+<h1>Approved drugs</h1>
+<p class="mut">The stored list of approved drugs that docking jobs draw from. Public compounds only.</p>
+<div class="banner" id="credit">Loading&hellip;</div>
+<label for="q">Search by name or ChEMBL ID</label>
+<input id="q" placeholder="for example oxytocin, metformin, CHEMBL25" autocomplete="off">
+<p class="noprint"><a class="btn" href="/get/drugs.csv">Download all (CSV)</a><a class="btn" href="/get/drugs.smi">Name,SMILES lines for the docking form</a></p>
+<p id="count" class="mut"></p>
+<div class="wide"><table><thead><tr><th>Name</th><th>ChEMBL ID</th><th>Weight</th><th>First approved</th><th>Type</th><th>SMILES</th></tr></thead><tbody id="rows"></tbody></table></div>
+<p class="noprint"><button class="alt" id="more" hidden>Show more</button></p>
+<p class="mut">Being on this list says nothing about whether a drug would help anyone with a syndrome. Docking scores are computer hypotheses that need lab testing. This is not medical advice.</p>
+<script>
+let off=0,tm=null;
+const E=s=>String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+async function load(reset){
+  if(reset){off=0;document.getElementById("rows").innerHTML="";}
+  const q=document.getElementById("q").value;
+  let d;try{d=await (await fetch("/api/drugs?limit=50&offset="+off+"&q="+encodeURIComponent(q))).json();}catch(e){document.getElementById("count").textContent="Could not load.";return;}
+  document.getElementById("credit").textContent=d.credit+(d.fetched?" Copy fetched "+d.fetched+".":"");
+  document.getElementById("count").textContent=d.total?d.matches+" of "+d.total+" drugs match."+(d.refreshing?" Updating now.":""):"The list has not been downloaded yet. The site owner can fill it from the server PC.";
+  document.getElementById("rows").insertAdjacentHTML("beforeend",d.drugs.map(r=>"<tr><td>"+E(r.name)+"</td><td><a href='https://www.ebi.ac.uk/chembl/compound_report_card/"+encodeURIComponent(r.chembl_id)+"/' rel='noopener'>"+E(r.chembl_id)+"</a></td><td>"+E(r.mol_weight)+"</td><td>"+E(r.first_approval)+"</td><td>"+E(r.type)+"</td><td style='font-family:monospace;font-size:.75rem'>"+E(r.smiles)+"</td></tr>").join(""));
+  off+=d.drugs.length;document.getElementById("more").hidden=off>=d.matches;
+}
+document.getElementById("q").addEventListener("input",()=>{clearTimeout(tm);tm=setTimeout(()=>load(true),250);});
+document.getElementById("more").onclick=()=>load(false);
+load(true);
+</script>
+</main></body></html>

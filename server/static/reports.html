@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Condition report: Folding Hub</title>
+<style>
+:root{--bg:#f6f6f4;--ink:#1f2328;--mut:#5b6370;--line:#c9c9c3;--card:#fff;--link:#2f5d8a}
+@media(prefers-color-scheme:dark){:root{--bg:#16181d;--ink:#e8eaee;--mut:#a0a8b6;--line:#363b46;--card:#1e2128;--link:#8fb4e3}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:820px;margin:0 auto;padding:32px 20px 64px}
+h1{font-size:2rem;margin:0 0 8px;line-height:1.15}
+h2{font-size:1.2rem;margin:36px 0 8px}
+a{color:var(--link)}
+.mut{color:var(--mut)}
+.card{background:var(--card);border:1px solid var(--line);padding:16px 18px;margin:12px 0}
+.btn{display:inline-block;padding:12px 20px;background:var(--ink);color:var(--bg);text-decoration:none;font-weight:500;margin:6px 8px 6px 0}
+.btn.o{background:transparent;color:var(--ink);border:1px solid var(--ink)}
+pre{background:var(--bg);border:1px solid var(--line);padding:10px 12px;overflow-x:auto;font-size:.88rem;margin:8px 0}
+a:focus-visible{outline:2px solid var(--link);outline-offset:2px}
+table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);font-size:.86rem}
+th,td{padding:6px 10px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}th{font-weight:600;color:var(--mut)}
+.wide{overflow-x:auto}select,button{font:inherit;padding:8px 10px;background:var(--card);color:var(--ink);border:1px solid var(--line)}
+button.go{background:var(--ink);color:var(--bg);cursor:pointer}
+@media print{body{background:#fff;color:#000}.noprint{display:none}a{color:#000}.card{border:1px solid #999}}
+</style>
+</head>
+<body>
+<main>
+<p class="noprint"><a href="/">Back to the dashboard</a> &nbsp; <a href="/analysis.html">Analyses</a></p>
+<h1>Condition report</h1>
+<div class="noprint"><label for="c">Condition</label><br><select id="c" style="min-width:300px"></select>
+ <button class="go" id="print">Print or save as PDF</button> <button id="md">Download as text</button></div>
+<div id="rep" style="margin-top:18px" class="mut">Choose a condition that has jobs.</div>
+<script>
+const $=id=>document.getElementById(id), esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const ENG={boltz:"Protein structure jobs",crispr:"CRISPR genome checks",vina:"Drug docking"};
+let text="";
+function describe(a){
+  const s=a.summary, rows=a.top_rows;
+  if(a.analyzer==="compare_variants"){
+    const big=rows.filter(r=>r.verdict==="larger than noise").map(r=>r.variant);
+    return `Of ${s.variants} protein variants compared with the normal protein, ${s.larger_than_noise} changed the predicted shape by more than the run-to-run noise (${s.threshold_A} \u00c5)`+(big.length?`: ${big.join(", ")}.`:".")+` Differences at or below the noise level should not be read as real.`;
+  }
+  if(a.analyzer==="rank_guides"){
+    const inc=s.missing&&s.missing.length?` The search is incomplete: ${s.missing.length} chromosome job(s) did not finish.`:"";
+    return `${s.better} of ${s.guides} CRISPR guides had no other close matches in the human genome (up to ${s.max_mismatches_searched} mismatches). The others had other close sites or more than one perfect match.`+inc+` This is a first screen, not proof of safety.`;
+  }
+  if(a.analyzer==="rank_compounds"){
+    const top=rows.filter(r=>r.label!=="negative").slice(0,3).map(r=>r.compound);
+    return `${s.docked} of ${s.compounds} compounds were docked into the protein with AutoDock Vina and ranked by predicted fit`+(top.length?` (best predicted: ${top.join(", ")})`:"")+`. Check on the known binders and non-binders that were included: ${s.verdict}${s.auc!=null?` (AUC ${s.auc})`:""}.`+(s.size_warning?` Caution: the known binders are also larger than the non-binders (size alone gives AUC ${s.auc_size_only}), so this may only reflect molecule size.`:"")+` Docking scores are rough and need lab testing.`;
+  }
+  if(a.analyzer==="check_controls") return `Known positives and negatives were run to test the screen. Result: ${s.verdict}${s.auc!=null?` (AUC ${s.auc})`:""}.`;
+  return s.note||"";
+}
+function build(d){
+  const jobs=Object.entries(d.jobs).map(([e,st])=>{const tot=Object.values(st).reduce((a,b)=>a+b,0);return `${ENG[e]||e}: ${tot} job(s), ${st.done||0} finished and verified`+(st.failed?`, ${st.failed} failed`:"")+(st.disputed?`, ${st.disputed} disputed`:"")});
+  const when=new Date(d.generated*1000).toLocaleDateString();
+  const find=d.analyses.length?d.analyses.map(describe):["No combined analysis has been produced yet."];
+  text=`# ${d.name}\n\nReport made ${when}. Computer predictions, not medical information.\n\n`+(d.genes?`Genes: ${d.genes.replace(/;/g,", ")}\n`:"")+`\n## Work done\n`+(jobs.length?jobs.map(x=>"- "+x).join("\n"):"- No jobs yet")+`\n- ${d.volunteers} volunteer computer(s) contributed verified results\n\n## What the analyses found\n`+find.map(x=>"- "+x).join("\n")+`\n\n## What this does not tell you\n- Whether any variant causes disease in a person, or whether any guide or compound would work or be safe.\n- Anything about a specific individual. No patient data is accepted here.\n- Predictions for disordered protein regions (common in MAGEL2) are unreliable.\n\nData license: ${d.license}\n`;
+  let h=`<h2 style="margin-top:0">${esc(d.name)}</h2><p class="mut">${d.genes?"Genes: "+esc(d.genes.replace(/;/g,", "))+" &nbsp; ":""}${d.cluster?"Region or group: "+esc(d.cluster)+" &nbsp; ":""}Report made ${when}</p>
+  <div class="card"><b>Read this first.</b> Everything here is a computer prediction made by volunteer computers, to help a research lab decide what to test. It is not medical information and says nothing about any individual.</div>
+  <h2>Work done</h2><div class="card"><ul style="margin:0;padding-left:20px">${jobs.map(x=>"<li>"+esc(x)+"</li>").join("")||"<li>No jobs yet</li>"}<li>${d.volunteers} volunteer computer(s) contributed verified results</li></ul></div>
+  <h2>What the analyses found</h2>`;
+  d.analyses.forEach(a=>{
+    h+=`<div class="card"><p style="margin-top:0">${esc(describe(a))}</p>`+(a.columns.length?`<div class="wide"><table><tr>${a.columns.map(c=>`<th>${esc(c.replace(/_/g," "))}</th>`).join("")}</tr>${a.top_rows.map(r=>`<tr>${a.columns.map(c=>`<td>${esc(r[c])}</td>`).join("")}</tr>`).join("")}</table></div><p class="mut" style="margin-bottom:0">Top ${a.top_rows.length} of ${a.total_rows}. <a href="/analysis.html#a${a.id}">Full table</a> &nbsp; <a href="/get/analysis/${a.id}">CSV</a></p>`:"")+`</div>`});
+  if(!d.analyses.length)h+=`<div class="card">No combined analysis has been produced yet. One appears by itself when every job in a batch has finished.</div>`;
+  h+=`<h2>What this does not tell you</h2><div class="card"><ul style="margin:0;padding-left:20px"><li>Whether any variant causes disease in a person, or whether any guide or compound would work or be safe.</li><li>Anything about a specific individual. No patient data is accepted here.</li><li>Predictions for disordered protein regions (common in MAGEL2) are unreliable.</li></ul></div>
+  <h2>Data</h2><div class="card"><a href="/get/dataset/${encodeURIComponent(d.name)}">Verified structures and scores (zip)</a> &nbsp; <a href="/get/dataset/${encodeURIComponent(d.name)}?scores=1">Scores (CSV)</a><br><span class="mut">License: ${esc(d.license)}</span></div>`;
+  $("rep").className="";$("rep").innerHTML=h;
+}
+async function load(n){history.replaceState(null,"","?c="+encodeURIComponent(n));const r=await fetch("/api/report/"+encodeURIComponent(n));if(r.ok)build(await r.json())}
+fetch("/api/stats").then(r=>r.json()).then(d=>{
+  const names=[...new Set(d.rows.map(r=>r.syndrome))].sort();
+  names.forEach(n=>$("c").append(new Option(n,n)));
+  const q=new URLSearchParams(location.search).get("c")||names[0];
+  if(q){$("c").value=q;load(q)}
+});
+$("c").onchange=()=>load($("c").value);
+$("print").onclick=()=>window.print();
+$("md").onclick=()=>{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([text],{type:"text/markdown"}));a.download=($("c").value||"report").replace(/[^A-Za-z0-9_-]+/g,"_")+"_report.md";a.click()};
+</script>
+</main>
+</body>
+</html>

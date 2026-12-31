@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>For scientists: Folding Hub</title>
+<style>
+:root{--bg:#f6f6f4;--ink:#1f2328;--mut:#5b6370;--line:#c9c9c3;--card:#fff;--link:#2f5d8a}
+@media(prefers-color-scheme:dark){:root{--bg:#16181d;--ink:#e8eaee;--mut:#a0a8b6;--line:#363b46;--card:#1e2128;--link:#8fb4e3}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:820px;margin:0 auto;padding:32px 20px 64px}
+h1{font-size:2rem;margin:0 0 8px;line-height:1.15}
+h2{font-size:1.2rem;margin:36px 0 8px}
+a{color:var(--link)}
+.mut{color:var(--mut)}
+.card{background:var(--card);border:1px solid var(--line);padding:16px 18px;margin:12px 0}
+.btn{display:inline-block;padding:12px 20px;background:var(--ink);color:var(--bg);text-decoration:none;font-weight:500;margin:6px 8px 6px 0}
+.btn.o{background:transparent;color:var(--ink);border:1px solid var(--ink)}
+pre{background:var(--bg);border:1px solid var(--line);padding:10px 12px;overflow-x:auto;font-size:.88rem;margin:8px 0}
+a:focus-visible{outline:2px solid var(--link);outline-offset:2px}
+table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);font-size:.86rem}
+th,td{padding:6px 10px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}th{font-weight:600;color:var(--mut)}
+.wide{overflow-x:auto}select,button{font:inherit;padding:8px 10px;background:var(--card);color:var(--ink);border:1px solid var(--line)}
+button.go{background:var(--ink);color:var(--bg);cursor:pointer}
+@media print{body{background:#fff;color:#000}.noprint{display:none}a{color:#000}.card{border:1px solid #999}}
+</style>
+</head>
+<body>
+<main>
+<p><a href="/">Back to the dashboard</a></p>
+<h1>For scientists</h1>
+<p class="mut">Volunteer computing for rare-disease research: free prediction and screening capacity, with built-in checks on whether the results can be trusted. Open to any condition; the site lists 114 so far and more can be added.</p>
+
+<h2>What you can ask it to do</h2>
+<div class="card"><b>Check CRISPR guides against the human genome.</b> For each guide, every site in the reference genome (hg38) that matches with up to 4 mismatches, for SpCas9, SaCas9 or Cas12a. The result is a ranked table: guides with no close matches elsewhere first. It counts sequence matches only. It does not model cutting efficiency or say whether a site is in a gene, so it is a first screen, not proof of safety.</div>
+<div class="card"><b>Compare protein variants with the normal protein.</b> Boltz-2 structure prediction for each variant, superposed on the wild type, with the run-to-run noise measured from two wild-type runs so that only differences above noise are flagged. Much of the structure of many disease proteins is disordered, where predictions are unreliable.</div>
+<div class="card"><b>Dock compounds into a protein.</b> AutoDock Vina on any structure you supply, with a ranked table. Scores are rough: they favour large molecules and rank real binders above random compounds only modestly.</div>
+<div class="card"><b>Test whether a screen can be trusted.</b> Include known binders (named pos_...) and known non-binders (named neg_...). The site reports the AUC, and the AUC that molecule size alone would give, so you can see whether a good-looking ranking is only measuring size.</div>
+
+<h2>Why you can rely on the numbers (and where you cannot)</h2>
+<ul>
+<li>Every job is run by two independent volunteers and accepted only if their results agree. A third run breaks ties. Results are never taken from what a volunteer says: the server re-reads the files they upload and recomputes the scores.</li>
+<li>Jobs are fixed formats (a protein sequence, a CRISPR spec, a docking spec), never code. Volunteer programs refuse anything else.</li>
+<li>Agreement between two computers shows the result was computed as stated. It does not show that the prediction is right. That is what controls and benchmarks are for.</li>
+<li>Everything is a computer prediction to help decide what to test in the lab. None of it is evidence about a person.</li>
+</ul>
+
+<h2>A worked example, with its limits</h2>
+<div class="card">A test of the docking pipeline on a well-studied target (Abl kinase, structure 1IEP) docked three known inhibitors (imatinib, nilotinib, dasatinib) and three small unrelated molecules. Imatinib re-docked into its own crystal structure landed within 0.34 &Aring; of the real pose. The controls check reported a perfect AUC of 1.0, and then <b>warned</b> that molecule size alone also separated the two groups perfectly, so the result did not show that the screen detects binding. That warning is the point of the check: it says when not to believe a ranking.<br><span class="mut">This is a pipeline test on a standard target, not a result about any disease.</span></div>
+
+<h2>What it costs and how long it takes</h2>
+<p>Nothing to use. Speed depends on how many volunteers are online: a CRISPR scan of a few guides across the genome is 24 small jobs; a docking batch is one job per 10 compounds; a structure job takes minutes to hours on a graphics card. We cannot promise turnaround. For large or urgent work, tell us in advance.</p>
+
+<h2>What we need from you</h2>
+<ul>
+<li><b>Public inputs only.</b> Public sequences, public compounds, public structures. No patient data, no unpublished sequences you cannot make public: jobs and results are visible to volunteers and on this site.</li>
+<li><b>Controls.</b> Please include known positives and negatives where you have them.</li>
+<li><b>A data license.</b> Results are shared under the license shown on the <a href="/privacy.html">privacy page</a>.</li>
+</ul>
+
+<h2>Getting started</h2>
+<p>Ask the site owner for a researcher key: <b>[your email]</b>. Then use the <a href="/submit.html">researcher page</a> to add jobs, the <a href="/guides.html">guide finder</a> to design CRISPR candidates, and the <a href="/analysis.html">Analyses</a> and <a href="/reports.html">condition reports</a> pages to read results. Reports can be printed or downloaded as text.</p>
+<p><a class="btn" href="/submit.html">Add jobs</a><a class="btn o" href="/analysis.html">See analyses</a><a class="btn o" href="/reports.html">Condition reports</a></p>
+
+<h2>Things we have not done yet</h2>
+<p class="mut">Validation against published datasets for variants and CRISPR (tools exist, results pending); a real scientist-reviewed list of conditions and genes; testing on Windows and on GPU machines in the field. If you want to help with any of these, write to us.</p>
+<p class="mut" style="margin-top:40px"><a href="/privacy.html">Privacy and data</a></p>
+</main>
+</body>
+</html>

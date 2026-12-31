@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Analyses: Folding Hub</title>
+<style>
+:root{--bg:#f6f6f4;--ink:#1f2328;--mut:#5b6370;--line:#c9c9c3;--card:#fff;--link:#2f5d8a}
+@media(prefers-color-scheme:dark){:root{--bg:#16181d;--ink:#e8eaee;--mut:#a0a8b6;--line:#363b46;--card:#1e2128;--link:#8fb4e3}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:820px;margin:0 auto;padding:32px 20px 64px}
+h1{font-size:2rem;margin:0 0 8px;line-height:1.15}
+h2{font-size:1.2rem;margin:36px 0 8px}
+a{color:var(--link)}
+.mut{color:var(--mut)}
+.card{background:var(--card);border:1px solid var(--line);padding:16px 18px;margin:12px 0}
+.btn{display:inline-block;padding:12px 20px;background:var(--ink);color:var(--bg);text-decoration:none;font-weight:500;margin:6px 8px 6px 0}
+.btn.o{background:transparent;color:var(--ink);border:1px solid var(--ink)}
+pre{background:var(--bg);border:1px solid var(--line);padding:10px 12px;overflow-x:auto;font-size:.88rem;margin:8px 0}
+a:focus-visible{outline:2px solid var(--link);outline-offset:2px}
+table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);font-size:.88rem}
+th,td{padding:6px 10px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}th{font-weight:600;color:var(--mut)}
+.wide{overflow-x:auto}.tag{font-size:.8rem;padding:1px 8px;border:1px solid var(--line)}
+.better,.within{color:var(--ok,#1f6b4a)}.avoid,.larger{color:#a12f2f}
+a.row{display:block;text-decoration:none;color:var(--ink)}
+</style>
+</head>
+<body>
+<main>
+<p><a href="/">Back to the dashboard</a> &nbsp; <a href="/reports.html">Condition reports</a> &nbsp; <a href="/submit.html">Add jobs</a></p>
+<h1>Analyses</h1>
+<p class="mut">The second layer. When all the jobs in a batch have finished, the site reads the verified results and builds one combined table: CRISPR guide specificity from the genome scans, how each protein variant differs from the normal protein, or which compounds fit a protein best in docking. Everything here is a computer prediction or a screen, to help a lab decide what to test first.</p>
+<div id="list" class="mut">Loading…</div>
+<div id="one"></div>
+<script>
+const $=id=>document.getElementById(id), esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const NAMES={rank_guides:"CRISPR guide specificity",compare_variants:"Variants compared with wild type",check_controls:"Controls check",rank_compounds:"Drug docking: compounds ranked"};
+async function list(){
+  const rows=await (await fetch("/api/analyses")).json();
+  $("list").innerHTML=rows.length?rows.map(r=>`<div class="card"><a href="#a${r.id}" data-id="${r.id}"><b>${esc(NAMES[r.analyzer]||r.analyzer)}</b></a>
+    <span class="mut"> &nbsp; ${esc(r.syndrome)} &nbsp; ${new Date(r.created*1000).toLocaleDateString()} &nbsp; ${r.status!=="ok"?"(could not run)":""}</span><br>
+    <span class="mut">${esc(r.summary.note||"").slice(0,170)}…</span></div>`).join(""):"Nothing yet. An analysis appears here by itself when every job in a batch has finished.";
+  document.querySelectorAll("[data-id]").forEach(a=>a.onclick=e=>{e.preventDefault();show(a.dataset.id)});
+  const h=location.hash.match(/#a(\d+)/); if(h)show(h[1]);
+}
+async function show(id){
+  const r=await (await fetch("/api/analyses/"+id)).json();
+  const cols=r.columns, s=r.summary;
+  const cell=(c,v)=>c==="triage"||c==="verdict"||c==="label"?`<span class="tag ${/better|within/.test(v)?"better":/avoid|larger/.test(v)?"avoid":""}">${esc(v)}</span>`:esc(v);
+  $("one").innerHTML=`<h2>${esc(NAMES[r.analyzer]||r.analyzer)}: ${esc(r.syndrome)}</h2>
+    <div class="card"><p style="margin-top:0">${esc(s.note)}</p><a class="btn" href="/get/analysis/${r.id}">Download CSV</a></div>
+    <div class="wide">${cols.length?`<table><tr>${cols.map(c=>`<th>${esc(c.replace(/_/g," "))}</th>`).join("")}</tr>${r.rows.map(row=>`<tr>${cols.map(c=>`<td>${cell(c,row[c])}</td>`).join("")}</tr>`).join("")}</table>`:""}</div>`;
+  $("one").scrollIntoView({behavior:"smooth"});
+}
+list();
+</script>
+</main>
+</body>
+</html>

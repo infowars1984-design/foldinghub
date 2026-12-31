@@ -1,0 +1,280 @@
+"""Logic for the Folding Hub Helper (no window code here, so it can be tested without a screen)."""
+import os, sys, json, shutil, subprocess, platform, tarfile, zipfile, tempfile, urllib.request, pathlib, time
+
+CUDA_INDEX = "https://download.pytorch.org/whl/cu128"
+PACKAGES = ["boltz", "requests", "psutil", "pyyaml", "numpy"]
+LIGHT_PACKAGES = ["requests", "psutil", "pyyaml", "numpy"]
+DOCK_PACKAGES = ["rdkit", "meeko", "gemmi", "scipy"]      # drug docking; AutoDock Vina itself is fetched by the worker, checksum verified
+UV_BASE = "https://github.com/astral-sh/uv/releases/latest/download/"
+UV_FILES = {("Windows", "AMD64"): "uv-x86_64-pc-windows-msvc.zip", ("Linux", "x86_64"): "uv-x86_64-unknown-linux-gnu.tar.gz",
+            ("Linux", "aarch64"): "uv-aarch64-unknown-linux-gnu.tar.gz"}
+UA = "FoldingHubHelper/1.0 (+https://foldinghub.org)"     # Cloudflare's Browser Integrity Check blocks the stock Python agent
+urllib.request.install_opener(urllib.request.build_opener())
+urllib.request._opener.addheaders = [("User-Agent", UA)]
+NOWIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+def data_dir():
+    if os.name == "nt":
+        base = os.environ.get("LOCALAPPDATA") or str(pathlib.Path.home() / "AppData" / "Local")
+    else:
+        base = os.environ.get("XDG_DATA_HOME") or str(pathlib.Path.home() / ".local" / "share")
+    d = pathlib.Path(os.environ.get("FOLDING_HUB_HOME") or (pathlib.Path(base) / "FoldingHub"))
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+def resource(name):
+    here = pathlib.Path(getattr(sys, "_MEIPASS", pathlib.Path(__file__).parent))
+    for p in (here / name, here.parent / "server" / "static" / name):     # second spot: running from the source folder
+        if p.exists():
+            return p
+    return here / name
+
+def default_server():
+    try:
+        t = resource("default_server.txt").read_text().strip()
+        return "" if t.startswith("__") else t
+    except OSError:
+        return ""
+
+def load_config():
+    cfg = {"server": default_server(), "syndrome": "", "work": "auto", "name": "", "night_only": False, "start_hour": 22, "end_hour": 7, "yield_gpu": True}
+    try:
+        cfg.update(json.loads((data_dir() / "config.json").read_text()))
+    except (OSError, ValueError):
+        pass
+    return cfg
+
+def save_config(cfg):
+    (data_dir() / "config.json").write_text(json.dumps(cfg, indent=1))
+
+def scan():
+    gpu, vram, driver = "none", 0, ""
+    if shutil.which("nvidia-smi"):
+        try:
+            out = subprocess.check_output(["nvidia-smi", "--query-gpu=name,memory.total,driver_version", "--format=csv,noheader,nounits"],
+                                          text=True, creationflags=NOWIN).splitlines()[0]
+            name, mem, driver = [x.strip() for x in out.split(",")][:3]
+            gpu, vram = name, round(float(mem) / 1024)
+        except Exception:
+            pass
+    if vram >= 24: tier, msg = "A", "Your computer can run large and small structure jobs, CRISPR checks and drug docking."
+    elif vram >= 8: tier, msg = "B", "Your computer can run small structure jobs, CRISPR checks and drug docking."
+    else: tier, msg = "C", "No graphics card for protein structure jobs. This computer can run CRISPR checks and drug docking (no graphics card needed), or you can use Folding@home."
+    return {"gpu": gpu, "vram_gb": vram, "tier": tier, "message": msg, "driver": driver, "driver_note": driver_note(gpu, driver),
+            "disk_gb": round(shutil.disk_usage(str(data_dir())).free / 2**30)}
+
+MIN_DRIVER = 570      # the PyTorch build used here (CUDA 12.8) needs NVIDIA driver 570 or newer
+
+def other_nvidia_card():
+    """Name of an NVIDIA card Windows or Linux can see even though nvidia-smi is missing (driver not installed)."""
+    try:
+        if os.name == "nt":
+            out = subprocess.check_output(["powershell", "-NoProfile", "-Command", "(Get-CimInstance Win32_VideoController).Name"],
+                                          text=True, timeout=15, creationflags=NOWIN)
+        elif shutil.which("lspci"):
+            out = subprocess.check_output(["lspci"], text=True, timeout=15)
+        else:
+            return ""
+        for line in out.splitlines():
+            if "nvidia" in line.lower() or "geforce" in line.lower() or "rtx" in line.lower(): return line.strip()
+    except Exception:
+        pass
+    return ""
+
+def driver_note(gpu, driver):
+    """One sentence about the graphics driver, or '' when everything looks fine."""
+    if gpu == "none":
+        card = other_nvidia_card()
+        if card: return "An NVIDIA card was found but its driver is not working or not installed. Install the driver from https://www.nvidia.com/drivers then restart this app."
+        return ""
+    try: major = int(driver.split(".")[0])
+    except ValueError: return ""
+    if major < MIN_DRIVER: return f"Your NVIDIA driver ({driver}) is older than {MIN_DRIVER}. Update it from https://www.nvidia.com/drivers before running structure jobs."
+    return ""
+
+def venv_python():
+    d = data_dir() / "venv"
+    return d / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+
+def installed():
+    return venv_python().exists() and (data_dir() / "installed.json").exists()
+
+def run_logged(cmd, log):
+    log("$ " + " ".join(str(c) for c in cmd))
+    p = subprocess.Popen([str(c) for c in cmd], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, creationflags=NOWIN)
+    for line in p.stdout:
+        line = line.rstrip()
+        if line: log(line)
+    return p.wait()
+
+def ensure_uv(log):
+    exe = data_dir() / "bin" / ("uv.exe" if os.name == "nt" else "uv")
+    if exe.exists():
+        return exe
+    name = UV_FILES.get((platform.system(), platform.machine()))
+    if not name:
+        raise RuntimeError(f"No installer for {platform.system()} {platform.machine()}. Folding@home is the better fit here.")
+    log("Downloading the setup tool (uv)...")
+    exe.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory() as td:
+        arc = pathlib.Path(td) / name
+        urllib.request.urlretrieve(UV_BASE + name, arc)
+        if name.endswith(".zip"):
+            with zipfile.ZipFile(arc) as z:
+                member = next(m for m in z.namelist() if os.path.basename(m) == exe.name)
+                exe.write_bytes(z.read(member))
+        else:
+            with tarfile.open(arc) as t:
+                member = next(m for m in t.getmembers() if os.path.basename(m.name) == exe.name and m.isfile())
+                exe.write_bytes(t.extractfile(member).read())
+    exe.chmod(0o755)
+    return exe
+
+def install_components(log, packages=None, with_torch=True, light=False, dock=False):
+    """One-time setup in the app's own folder: a private Python, GPU PyTorch and Boltz. Returns True on success."""
+    try:
+        uv = ensure_uv(log)
+        venv = data_dir() / "venv"
+        if not venv_python().exists():
+            if run_logged([uv, "venv", "--python", "3.12", venv], log): return False
+        py = venv_python()
+        if light:                                   # CPU work only (CRISPR checks, docking): no PyTorch, no Boltz
+            packages = LIGHT_PACKAGES; with_torch = False
+        if dock:
+            packages = (packages or PACKAGES) + DOCK_PACKAGES
+        if with_torch:
+            log("Installing GPU PyTorch (large download, 5 to 15 minutes)...")
+            if run_logged([uv, "pip", "install", "--python", py, "torch", "--extra-index-url", CUDA_INDEX], log): return False
+        log("Installing helpers..." if light else "Installing Boltz and helpers...")
+        if run_logged([uv, "pip", "install", "--python", py] + (packages or PACKAGES), log): return False
+        (data_dir() / "installed.json").write_text(json.dumps({"time": time.time(), "packages": packages or PACKAGES}))
+        log("Setup finished.")
+        return True
+    except Exception as e:
+        log(f"Setup failed: {e}")
+        return False
+
+def worker_command(cfg):
+    w = data_dir() / "worker.py"
+    shutil.copyfile(resource("worker.py"), w)          # always run the copy that shipped with this app
+    cmd = [venv_python(), w, "--server", cfg["server"].rstrip("/")]
+    if cfg.get("syndrome"): cmd += ["--syndrome", cfg["syndrome"]]
+    if cfg.get("work") in ("boltz", "crispr", "vina"): cmd += ["--work", cfg["work"]]
+    if cfg.get("name"): cmd += ["--name", cfg["name"]]
+    if cfg.get("night_only"): cmd += ["--hours", f"{int(cfg['start_hour'])}-{int(cfg['end_hour'])}"]
+    if not cfg.get("yield_gpu", True): cmd += ["--no-yield"]
+    return cmd
+
+class Runner:
+    """Runs the worker in the background and streams its messages to log()."""
+    def __init__(self, log):
+        self.log, self.proc = log, None
+    def running(self):
+        return self.proc is not None and self.proc.poll() is None
+    def start(self, cfg):
+        if self.running(): return
+        cmd = [str(c) for c in worker_command(cfg)]
+        self.proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1, creationflags=NOWIN,
+                                     env={**os.environ, "PYTHONUNBUFFERED": "1"})
+        import threading
+        def pump():
+            for line in self.proc.stdout:
+                self.log(line.rstrip())
+            self.log("Stopped.")
+        threading.Thread(target=pump, daemon=True).start()
+    def stop(self):
+        if self.running():
+            self.proc.terminate()
+            try: self.proc.wait(10)
+            except subprocess.TimeoutExpired: self.proc.kill()
+
+def download_dataset(server, condition, log, scores_only=False):
+    """Save the finished results for one condition (or 'all') into the user's Downloads folder."""
+    import urllib.parse
+    name = condition or "all"
+    url = f"{server.rstrip('/')}/get/dataset/{urllib.parse.quote(name, safe='')}" + ("?scores=1" if scores_only else "")
+    dest = pathlib.Path.home() / "Downloads"
+    dest = dest if dest.is_dir() else data_dir()
+    out = dest / (("".join(ch if ch.isalnum() or ch in "-_." else "_" for ch in name)[:60]) + ("_scores.csv" if scores_only else "_results.zip"))
+    try:
+        log(f"Downloading results for {name}...")
+        urllib.request.urlretrieve(url, out)
+        log(f"Saved to {out}")
+        return out
+    except Exception as e:
+        log(f"No results to download yet ({e}).")
+        return None
+
+def server_needs_boltz(server):
+    """True if the site has waiting structure (Boltz) jobs. Used so a first-time helper does not download 10 GB for CRISPR-only work."""
+    try:
+        with urllib.request.urlopen(server.rstrip("/") + "/api/jobs?status=queued&engine=boltz&limit=1", timeout=10) as r:
+            return json.load(r).get("total", 0) > 0
+    except Exception:
+        return True          # cannot tell: be safe and install everything
+
+def self_test(server, work, log):
+    """Check everything a helper needs and say what is wrong in plain words. Returns True if all good."""
+    ok = True
+    def good(m): log("  OK: " + m)
+    def bad(m):
+        nonlocal ok; ok = False; log("  PROBLEM: " + m)
+    log("Testing your setup...")
+    sc = scan()
+    if sc["driver_note"]: bad(sc["driver_note"])
+    elif sc["gpu"] != "none": good(f"graphics card {sc['gpu']} ({sc['vram_gb']} GB), driver {sc['driver']}")
+    else: log("  Note: no graphics card, so only CRISPR checks and drug docking will run here.")
+    if sc["disk_gb"] < 3: bad(f"only {sc['disk_gb']} GB free disk space")
+    else: good(f"{sc['disk_gb']} GB free disk space")
+    if not server.strip(): bad("the site address box is empty"); return False
+    try:
+        with urllib.request.urlopen(server.rstrip("/") + "/api/jobs?limit=1", timeout=15) as r:
+            n = json.load(r).get("total", 0)
+        good(f"the site {server.rstrip('/')} answers ({n} jobs listed)")
+    except Exception as e:
+        bad(f"cannot reach {server} ({e}). Check your internet connection and the address.")
+    if not installed():
+        bad("setup has not been done yet. Click Set up first.")
+        log("Test finished with problems." if not ok else "Test finished."); return False
+    py = str(venv_python())
+    def probe(code, timeout=180):
+        try:
+            p = subprocess.run([py, "-c", code], capture_output=True, text=True, timeout=timeout, creationflags=NOWIN)
+            return p.returncode == 0, (p.stdout + p.stderr).strip().splitlines()[-1:] or [""]
+        except Exception as e:
+            return False, [str(e)]
+    r, o = probe("import requests, psutil, yaml, numpy")
+    good("helper packages load") if r else bad("helper packages are broken: " + o[0] + ". Click Set up again.")
+    if work in ("auto", "vina"):
+        r, o = probe("import rdkit, meeko, gemmi, scipy")
+        good("drug docking packages load") if r else log("  Note: drug docking packages are not installed (only needed for docking jobs).")
+    if work in ("auto", "boltz") and sc["tier"] != "C":
+        r, o = probe("import boltz")
+        if not r: log("  Note: Boltz is not installed. Structure jobs need the full setup (click Set up).")
+        else:
+            good("Boltz loads")
+            r, o = probe("import torch;assert torch.cuda.is_available(),'PyTorch cannot see the graphics card'")
+            good("PyTorch can use the graphics card") if r else bad(o[0] + ". Update the NVIDIA driver, then restart this app.")
+    try:
+        w = data_dir() / "worker.py"; shutil.copyfile(resource("worker.py"), w)
+        r, o = probe(f"import ast;ast.parse(open(r'{w}',encoding='utf-8').read())", 30)
+        good("worker program is in place") if r else bad("worker program is damaged")
+    except Exception as e:
+        bad(f"worker program missing ({e})")
+    log("Everything looks good. Click Start helping." if ok else "Test finished with problems. Fix the PROBLEM lines above, then test again.")
+    return ok
+
+def fetch_site(server):
+    """Public settings from the site (currently the Folding@home team number). Empty values if the site is unreachable."""
+    try:
+        with urllib.request.urlopen(server.rstrip("/") + "/api/site", timeout=10) as r:
+            return json.load(r)
+    except Exception:
+        return {}
+
+def fetch_conditions(server):
+    try:
+        with urllib.request.urlopen(server.rstrip("/") + "/api/syndromes", timeout=10) as r:
+            return sorted(x["name"] for x in json.load(r))
+    except Exception:
+        return []

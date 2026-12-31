@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Guide finder: Folding Hub</title>
+<style>
+:root{--bg:#f6f6f4;--ink:#1f2328;--mut:#5b6370;--line:#c9c9c3;--card:#fff;--link:#2f5d8a}
+@media(prefers-color-scheme:dark){:root{--bg:#16181d;--ink:#e8eaee;--mut:#a0a8b6;--line:#363b46;--card:#1e2128;--link:#8fb4e3}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:820px;margin:0 auto;padding:32px 20px 64px}
+h1{font-size:2rem;margin:0 0 8px;line-height:1.15}
+h2{font-size:1.2rem;margin:36px 0 8px}
+a{color:var(--link)}
+.mut{color:var(--mut)}
+.card{background:var(--card);border:1px solid var(--line);padding:16px 18px;margin:12px 0}
+.btn{display:inline-block;padding:12px 20px;background:var(--ink);color:var(--bg);text-decoration:none;font-weight:500;margin:6px 8px 6px 0}
+.btn.o{background:transparent;color:var(--ink);border:1px solid var(--ink)}
+pre{background:var(--bg);border:1px solid var(--line);padding:10px 12px;overflow-x:auto;font-size:.88rem;margin:8px 0}
+a:focus-visible{outline:2px solid var(--link);outline-offset:2px}
+table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);font-size:.88rem}
+th,td{padding:6px 10px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}th{font-weight:600;color:var(--mut)}
+code,.mono{font-family:ui-monospace,Menlo,Consolas,monospace}
+textarea{width:100%;min-height:150px;font:.85rem ui-monospace,Menlo,Consolas,monospace;background:var(--card);color:var(--ink);border:1px solid var(--line);padding:10px}
+select,input,button{font:inherit;padding:8px 10px;background:var(--card);color:var(--ink);border:1px solid var(--line)}
+button.go{background:var(--ink);color:var(--bg);cursor:pointer}
+.row{display:flex;gap:12px;flex-wrap:wrap;align-items:end;margin:10px 0}.row label{display:block;font-size:.85rem;color:var(--mut)}
+.warn{border-left:4px solid #b4533a}
+.flag{color:#b4533a}
+</style>
+</head>
+<body>
+<main>
+<p><a href="/">Back to the dashboard</a> &nbsp; <a href="/analysis.html">Analyses</a></p>
+<h1>Guide finder</h1>
+<p class="mut">For epigenome-editing work such as targeting a silenced gene with a dCas9 tool. Paste a <b>public reference sequence</b> (for example a promoter region from a genome browser) and list every possible guide site on both strands, plus CpG islands.</p>
+<div class="card warn"><b>What this is and is not.</b> It lists candidate sites and basic sequence checks only. It does <b>not</b> check for matches elsewhere in the genome, which is the most important safety check. The "Check these for off-targets" button sends your candidates to the volunteer network to scan the human genome (a researcher key is needed). Treat the result as a first screen and confirm a shortlist with CRISPOR or Cas-OFFinder before anyone orders anything. Nothing you paste leaves your browser. Please never paste your son's or any patient's sequence.</div>
+
+<textarea id="seq" placeholder="Paste DNA here (FASTA or plain letters)" spellcheck="false"></textarea>
+<div class="row">
+  <div><label for="sys">Cas system</label><select id="sys"></select></div>
+  <div><label for="from">From position</label><input id="from" size="8" inputmode="numeric"></div>
+  <div><label for="to">To position</label><input id="to" size="8" inputmode="numeric"></div>
+  <button class="go" id="run">Find guides</button>
+  <button id="csv">Download CSV</button>
+  <button id="send" title="Sends the best candidates to the researcher page for a genome-wide off-target check">Check these for off-targets</button>
+</div>
+<p class="mut" id="note"></p>
+<div id="summary"></div>
+<h2>CpG islands</h2><div id="islands" class="mut">Run a search first.</div>
+<h2>Guides</h2><div id="out" class="mut">Run a search first.</div>
+<h2>Good to know</h2>
+<div class="card"><ul style="margin:0;padding-left:20px">
+<li>Positions count from the first base you pasted. "Cut position" is where Cas9 would cut. A dCas9 tool does not cut, but it sits there, and effectors work best close to the start of the gene (the transcription start site).</li>
+<li>Flags: a TTTT run stops the common U6 guide promoter, and very low or high GC guides tend to work poorly.</li>
+<li>Whether switching a gene back on works depends on the cell type, the effector, and the delivery method. That is for the research labs to test.</li>
+</ul></div>
+<script src="/guides.js"></script>
+<script>
+const $=id=>document.getElementById(id), esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+Object.keys(Guides.SYSTEMS).forEach(k=>$("sys").append(new Option(k+" ("+Guides.SYSTEMS[k].pam+")",k)));
+let last=[];
+function note(){$("note").textContent=Guides.SYSTEMS[$("sys").value].note}
+$("sys").onchange=note; note();
+$("run").onclick=()=>{
+  const text=$("seq").value, from=parseInt($("from").value)||0, to=parseInt($("to").value)||0;
+  const seq=Guides.clean(text);
+  if(seq.length<30){$("out").textContent="Paste at least 30 bases.";return}
+  if(seq.length>2000000){$("out").textContent="That is too long for this page (limit 2 million bases).";return}
+  const r=Guides.findGuides(text,$("sys").value,from,to); last=r.guides;
+  const bad=r.guides.filter(g=>g.flags.length).length;
+  $("summary").innerHTML=`<div class="card"><b>${r.length.toLocaleString()}</b> bases read. <b>${r.guides.length.toLocaleString()}</b> candidate guides, <b>${r.guides.length-bad}</b> without warnings.</div>`;
+  const isl=Guides.cpgIslands(text);
+  $("islands").innerHTML=isl.length?"<table><tr><th>Start</th><th>End</th><th>Length</th><th>CpG count</th></tr>"+isl.map(i=>`<tr><td>${i.start}</td><td>${i.end}</td><td>${i.end-i.start+1}</td><td>${i.cpgs}</td></tr>`).join("")+"</table>":"None found in this sequence.";
+  const show=r.guides.slice(0,500);
+  $("out").innerHTML=r.guides.length?"<table><tr><th>Start</th><th>End</th><th>Strand</th><th>Spacer (5\u2032 to 3\u2032)</th><th>PAM</th><th>GC %</th><th>Cut position</th><th>Warnings</th></tr>"+show.map(g=>`<tr><td>${g.start}</td><td>${g.end}</td><td>${g.strand}</td><td class="mono">${g.spacer}</td><td class="mono">${g.pam}</td><td>${g.gc}</td><td>${g.cutpos}</td><td class="flag">${esc(g.flags.join(", "))}</td></tr>`).join("")+"</table>"+(r.guides.length>500?`<p class="mut">Showing the first 500. Download the CSV for all.</p>`:""):"No guide sites found in that range.";
+};
+$("csv").onclick=()=>{
+  if(!last.length)return;
+  const rows=[["system","start","end","strand","spacer","pam","gc_percent","cut_position","warnings"]].concat(last.map(g=>[g.system,g.start,g.end,g.strand,g.spacer,g.pam,g.gc,g.cutpos,g.flags.join("; ")]));
+  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([rows.map(r=>r.join(",")).join("\n")],{type:"text/csv"}));a.download="guide_candidates.csv";a.click();
+};
+$("send").onclick=()=>{
+  const ok=last.filter(x=>!x.flags.length).slice(0,20);
+  if(!ok.length){$("out").textContent="Run a search first. Only guides without warnings are sent (first 20).";return}
+  sessionStorage.setItem("offtarget",JSON.stringify({system:$("sys").value,lines:ok.map(x=>`g${x.start}${x.strand=="+"?"p":"m"},${x.spacer}`).join("\n")}));
+  location.href="/submit.html#crispr";
+};
+</script>
+</main>
+</body>
+</html>

@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Target summaries: Folding Hub</title>
+<style>
+:root{--bg:#f6f6f4;--ink:#1f2328;--mut:#5b6370;--line:#c9c9c3;--card:#fff;--link:#2f5d8a;--warn:#fff4d6;--warnl:#d9b95a}
+@media(prefers-color-scheme:dark){:root{--bg:#16181d;--ink:#e8eaee;--mut:#a0a8b6;--line:#363b46;--card:#1e2128;--link:#8fb4e3;--warn:#3a3320;--warnl:#7a6a30}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:860px;margin:0 auto;padding:32px 20px 64px}
+h1{font-size:2rem;margin:0 0 8px;line-height:1.15}
+h2{font-size:1.15rem;margin:26px 0 6px}
+a{color:var(--link)}.mut{color:var(--mut)}
+.banner{background:var(--warn);border:1px solid var(--warnl);padding:12px 16px;margin:14px 0}
+.card{background:var(--card);border:1px solid var(--line);padding:14px 18px;margin:12px 0}
+a.row{display:block;text-decoration:none;color:var(--ink)}a.row:hover{border-color:var(--link)}
+.btn{display:inline-block;padding:10px 18px;background:var(--ink);color:var(--bg);text-decoration:none;font-weight:500;margin:6px 8px 6px 0}
+table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);font-size:.84rem}
+th,td{padding:5px 9px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top;word-break:break-word}th{font-weight:600;color:var(--mut)}
+.wide{overflow-x:auto}ul{padding-left:20px;margin:6px 0}li{margin:3px 0}
+@media print{.noprint{display:none}body{background:#fff;color:#000}.card,table{border-color:#999}}
+a:focus-visible{outline:2px solid var(--link);outline-offset:2px}
+</style>
+</head>
+<body>
+<main>
+<p class="noprint"><a href="/">&larr; Folding Hub</a> &nbsp; <a href="/summary.html">All target summaries</a> &nbsp; <a href="/request.html">Request a job</a> &nbsp; <a href="/about.html">About and how to cite</a></p>
+<div id="app"><p class="mut">Loading...</p></div>
+</main>
+<script>
+const esc=s=>String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const li=a=>"<ul>"+(a||[]).map(x=>"<li>"+esc(x)+"</li>").join("")+"</ul>";
+const q=new URLSearchParams(location.search).get("t");
+const app=document.getElementById("app");
+function fmt(v){return typeof v==="number"?String(Math.round(v*1000)/1000):esc(v)}
+async function list(){
+  const d=await (await fetch("/api/summaries")).json();
+  let h=`<h1>Target summaries</h1><div class="banner"><b>Candidates, not results.</b> ${esc(d.banner)}</div>`;
+  if(!d.targets.length)h+=`<p>No campaign has been loaded yet.</p>`;
+  const groups={crispr:"CRISPR guide candidates",docking:"Drug docking candidates"};
+  for(const k of ["crispr","docking"]){
+    const t=d.targets.filter(x=>x.kind===k); if(!t.length)continue;
+    h+=`<h2>${groups[k]}</h2>`+t.map(x=>`<a class="card row" href="?t=${encodeURIComponent(x.key)}"><b>${esc(x.title)}</b> <span class="mut">&nbsp;${esc(x.syndrome)} &middot; ${x.jobs_done} of ${x.jobs_total} checks done &middot; ${x.analysis_ready?"results ready":"results not ready yet"}</span></a>`).join("");
+  }
+  h+=`<p class="mut">Something wrong or missing? <a href="/request.html">Send a request or correction</a>.</p>`;
+  if(d.generated)h+=`<p class="mut">Campaign data prepared ${esc(d.generated)}.</p>`;
+  app.innerHTML=h;
+}
+async function one(){
+  const r=await fetch("/api/summary/"+encodeURIComponent(q));
+  if(!r.ok){app.innerHTML="<p>That target was not found. <a href='/summary.html'>See all</a>.</p>";return}
+  const d=await r.json(); document.title=d.title+": Folding Hub";
+  let h=`<h1>${esc(d.title)}</h1><p class="mut">${esc(d.syndrome)}${d.gene?" &middot; "+esc(d.gene):""}</p>
+  <div class="banner"><b>Candidates, not results.</b> ${esc(d.banner)}</div>
+  <h2>What was run</h2>${li(d.what_was_run)}
+  <h2>What came out</h2>${li(d.what_came_out)}`;
+  if(d.rows&&d.rows.length){
+    const cols=d.columns.filter(c=>!["smiles"].includes(c)||d.kind==="docking");
+    h+=`<div class="wide"><table><tr>${cols.map(c=>`<th>${esc(c.replace(/_/g," "))}</th>`).join("")}</tr>`+d.rows.map(r=>`<tr>${cols.map(c=>`<td>${fmt(r[c])}</td>`).join("")}</tr>`).join("")+`</table></div><p class="mut">Showing the top ${d.rows.length} of ${d.total_rows}.</p>`;
+  }
+  h+=`<h2>What to trust</h2>${li(d.trust)}<h2>What to test next</h2>${li(d.test_next)}`;
+  h+=`<p class="noprint">`+(d.csv?`<a class="btn" href="${d.csv}">Download the full table (CSV)</a>`:"")+`<a class="btn" href="/get/summary/${encodeURIComponent(d.key)}?format=jobs" style="background:transparent;color:inherit;border:1px solid currentColor">Job definitions (JSON)</a>`+(d.kind==="crispr"&&d.csv?`<a class="btn" href="/get/summary/${encodeURIComponent(d.key)}?format=guides" style="background:transparent;color:inherit;border:1px solid currentColor">Guide list (name,sequence)</a>`:"")+`<a class="btn" href="javascript:window.print()" style="background:transparent;color:inherit;border:1px solid currentColor">Print this page</a></p>`;
+  h+=`<h2>Sources and dates</h2>`+li((d.sources||[]).map(s=>`${s.name}: ${s.what} (${s.url}), accessed ${s.accessed}`));
+  h+=`<p class="mut">Work done by ${d.volunteers} volunteer computer(s): ${d.jobs.done} of ${d.jobs.total} checks finished`+(d.jobs.failed?`, ${d.jobs.failed} failed`:"")+`. Campaign data prepared ${esc(d.generated)}${d.analysis_date?"; analysis made "+esc(d.analysis_date):""}. Data license: ${esc(d.license)}.</p>`;
+  app.innerHTML=h;
+}
+(q?one():list()).catch(e=>{app.innerHTML="<p>Could not load: "+esc(e)+"</p>"});
+</script>
+</body>
+</html>

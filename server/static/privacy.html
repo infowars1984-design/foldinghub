@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy: Folding Hub</title>
+<style>
+:root{--bg:#f6f6f4;--ink:#1f2328;--mut:#5b6370;--line:#c9c9c3;--card:#fff;--link:#2f5d8a}
+@media(prefers-color-scheme:dark){:root{--bg:#16181d;--ink:#e8eaee;--mut:#a0a8b6;--line:#363b46;--card:#1e2128;--link:#8fb4e3}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:820px;margin:0 auto;padding:32px 20px 64px}
+h1{font-size:2rem;margin:0 0 8px;line-height:1.15}
+h2{font-size:1.2rem;margin:36px 0 8px}
+a{color:var(--link)}
+.mut{color:var(--mut)}
+.card{background:var(--card);border:1px solid var(--line);padding:16px 18px;margin:12px 0}
+.btn{display:inline-block;padding:12px 20px;background:var(--ink);color:var(--bg);text-decoration:none;font-weight:500;margin:6px 8px 6px 0}
+.btn.o{background:transparent;color:var(--ink);border:1px solid var(--ink)}
+pre{background:var(--bg);border:1px solid var(--line);padding:10px 12px;overflow-x:auto;font-size:.88rem;margin:8px 0}
+a:focus-visible{outline:2px solid var(--link);outline-offset:2px}
+table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);font-size:.86rem}
+th,td{padding:6px 10px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}th{font-weight:600;color:var(--mut)}
+.wide{overflow-x:auto}select,button{font:inherit;padding:8px 10px;background:var(--card);color:var(--ink);border:1px solid var(--line)}
+button.go{background:var(--ink);color:var(--bg);cursor:pointer}
+@media print{body{background:#fff;color:#000}.noprint{display:none}a{color:#000}.card{border:1px solid #999}}
+</style>
+</head>
+<body>
+<main>
+<p><a href="/">Back to the dashboard</a></p>
+<h1>Privacy and data</h1>
+<div class="card" style="border-left:4px solid #b4533a"><b>Draft for the site owner.</b> This describes what the software does. Fill in the contact details and have someone you trust read it before you publish the site. It is not legal advice.</div>
+
+<h2>What this site is</h2>
+<p>Folding Hub lets volunteers lend their computers to research on rare genetic conditions. It predicts protein shapes and checks CRISPR guides against the human reference genome. It is run by <b>[your name or group]</b>. Contact: <b>[your email]</b>.</p>
+
+<h2>What we do not accept</h2>
+<p>No patient data. Jobs may contain only public protein and DNA sequences, public compounds, and the reference genome. Please never submit a person's own genetic results, names, or medical details. Everything submitted to the job queue, and every result, is <b>public</b>.</p>
+
+<h2>What we keep about you</h2>
+<ul>
+<li><b>Volunteers:</b> a random worker id made by the program, the jobs it ran and when, and the points it earned. No name, email or account is needed. Your computer's address is used briefly in memory for rate limiting. Web server or Cloudflare logs may also hold it.</li>
+<li><b>Display name (optional):</b> if you choose one, it appears on the top-100 board. Pick a name that does not identify you or a child. The worker id is the password for the name, so keep it private. To be removed, ask the site owner to hide your name.</li>
+<li><b>Researchers:</b> the name given when the key was issued, and the jobs submitted with it. The key itself is stored only as a scrambled hash.</li>
+<li><b>Cookies and tracking:</b> none. No analytics, no advertising.</li>
+</ul>
+
+<h2>Where information goes</h2>
+<ul>
+<li><b>Drug docking</b> and <b>CRISPR checks</b> send nothing to third parties. A volunteer's computer downloads the AutoDock Vina program from its official GitHub release (checked against a fixed checksum) or the reference genome from UCSC, once, and does the rest locally. The protein structure and compound list of a docking job are visible to the volunteers who run it.</li>
+<li>When volunteers run <b>structure jobs</b>, the protein sequence is sent to a public alignment server (ColabFold) unless a job is run in private mode on your own computer.</li>
+<li>When volunteers run <b>CRISPR checks</b>, their computer downloads chromosome files from the public UCSC genome site once.</li>
+<li>If the site is reached through a Cloudflare tunnel, Cloudflare sees the traffic.</li>
+<li>Completed results and analyses are public, and downloadable under the license: <b>[choose a license, for example CC BY 4.0]</b>.</li>
+</ul>
+
+<h2>What these results are not</h2>
+<p>They are computer predictions to help researchers decide what to test. They are not medical information, a diagnosis, or advice about any person.</p>
+
+<h2>Your choices</h2>
+<ul><li>Stop volunteering at any time by closing the program. Delete its folder to remove everything from your computer.</li>
+<li>Ask the site owner to hide your name from the board or remove a job you submitted.</li></ul>
+</main>
+</body>
+</html>
