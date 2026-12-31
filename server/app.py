@@ -43,9 +43,10 @@ _c.execute("""CREATE TABLE IF NOT EXISTS jobs(
 for col in ("need INTEGER DEFAULT 2", "result TEXT", "submitter TEXT"):
     try: _c.execute(f"ALTER TABLE jobs ADD COLUMN {col}")
     except sqlite3.OperationalError: pass
-for col in ("engine TEXT DEFAULT 'boltz'", "batch TEXT", "on_done TEXT"):
+for col in ("engine TEXT DEFAULT 'boltz'", "batch TEXT", "on_done TEXT", "quality TEXT", "spread REAL", "expected TEXT", "control TEXT"):
     try: _c.execute(f"ALTER TABLE jobs ADD COLUMN {col}")
     except sqlite3.OperationalError: pass
+_c.execute("UPDATE jobs SET quality=CASE WHEN need>? THEN 'verified-after-tiebreak' ELSE 'verified' END WHERE status='done' AND quality IS NULL", (REPLICAS,))
 _c.execute("CREATE TABLE IF NOT EXISTS blobs(sha TEXT PRIMARY KEY, data TEXT, created REAL)")     # receptor files for docking jobs, stored once by hash
 _c.execute("""CREATE TABLE IF NOT EXISTS analyses(id INTEGER PRIMARY KEY, batch TEXT, analyzer TEXT, syndrome TEXT, created REAL,
  status TEXT, summary TEXT, columns TEXT, rows TEXT, UNIQUE(batch, analyzer))""")
@@ -500,8 +501,13 @@ def award(c, job_id, run_ids):
         today = c.execute("SELECT COALESCE(SUM(points),0) FROM runs WHERE worker=? AND finished>?", (r["worker"], time.time() - 86400)).fetchone()[0]
         c.execute("UPDATE runs SET points=? WHERE id=?", (min(pts, max(DAILY_CAP - today, 0)), rid))
 
+def spread_of(a, b):
+    """Largest difference between two runs, as a number of tolerances (0 = identical, 1 = right at the limit)."""
+    ks = set(a) & set(b)
+    return round(max((abs(a[k] - b[k]) / tol(k) if tol(k) else (0 if a[k] == b[k] else 99) for k in ks), default=0), 3)
+
 def settle(c, job_id):
-    j = c.execute("SELECT need FROM jobs WHERE id=?", (job_id,)).fetchone()
+    j = c.execute("SELECT need, expected FROM jobs WHERE id=?", (job_id,)).fetchone()
     runs = c.execute("SELECT id,metrics,path FROM runs WHERE job_id=? AND status='done' ORDER BY id", (job_id,)).fetchall()
     if len(runs) < j["need"]:
         return
@@ -510,12 +516,25 @@ def settle(c, job_id):
     if pair:
         (ra, ma), (_, mb) = pair
         avg = {k: round((ma[k] + mb[k]) / 2, 4) for k in set(ma) & set(mb)}
-        c.execute("UPDATE jobs SET status='done',finished=?,metrics=?,result=?,error=NULL WHERE id=?", (time.time(), json.dumps(avg), ra["path"], job_id))
+        quality = "single-run" if j["need"] == 1 else "verified" if j["need"] <= REPLICAS else "verified-after-tiebreak"
+        spread = 0.0 if j["need"] == 1 else spread_of(ma, mb)
+        control = None
+        if j["expected"]:
+            try:
+                control = "ok" if agree(avg, json.loads(j["expected"])) else "fail"
+            except ValueError:
+                control = "fail"
+        if control == "fail":     # the two runs agree with each other but not with the answer we already knew
+            c.execute("UPDATE jobs SET status='disputed',error='check job: result differs from the known answer',quality='control-failed',spread=?,control='fail',metrics=? WHERE id=?",
+                      (spread, json.dumps(avg), job_id))
+            return
+        c.execute("UPDATE jobs SET status='done',finished=?,metrics=?,result=?,error=NULL,quality=?,spread=?,control=? WHERE id=?",
+                  (time.time(), json.dumps(avg), ra["path"], quality, spread, control, job_id))
         award(c, job_id, {ra["id"], pair[1][0]["id"]})
     elif j["need"] <= REPLICAS:      # runs disagree: ask for one tie-break run
         c.execute("UPDATE jobs SET need=need+1,status='queued' WHERE id=?", (job_id,))
     else:
-        c.execute("UPDATE jobs SET status='disputed',error='independent runs disagree' WHERE id=?", (job_id,))
+        c.execute("UPDATE jobs SET status='disputed',error='independent runs disagree',quality='disputed' WHERE id=?", (job_id,))
 
 @app.post("/api/complete")
 async def complete(job_id: int = Form(...), worker: str = Form(...), metrics: str = Form(""), file: UploadFile = File(...)):
@@ -1272,7 +1291,7 @@ def list_jobs(q: str = "", status: str = "", syndrome: str = "", kind: str = "",
             sql += f" AND {col}=?"; a.append(v)
     c = db()
     total = c.execute("SELECT COUNT(*) " + sql, a).fetchone()[0]
-    rows = c.execute("SELECT id,name,syndrome,gene,kind,engine,batch,status,min_vram,created,finished,metrics,error " + sql + " ORDER BY id DESC LIMIT ? OFFSET ?", a + [limit, offset]).fetchall()
+    rows = c.execute("SELECT id,name,syndrome,gene,kind,engine,batch,status,min_vram,created,finished,metrics,error,quality,spread " + sql + " ORDER BY id DESC LIMIT ? OFFSET ?", a + [limit, offset]).fetchall()
     return {"total": total, "jobs": [dict(r) for r in rows]}
 
 @app.get("/api/stats")
@@ -1456,6 +1475,36 @@ def admin_delete(request: Request, b: Ids, x_admin_token: Optional[str] = Header
                 os.remove(r["path"])
         c.execute("DELETE FROM runs WHERE job_id=?", (i,)); c.execute("DELETE FROM jobs WHERE id=?", (i,))
     return {"deleted": len(b.ids[:500])}
+
+class ControlIn(BaseModel):
+    job_id: int
+
+@app.post("/api/admin/controls")
+def make_control(request: Request, b: ControlIn, x_admin_token: Optional[str] = Header(None)):
+    """Re-submit a finished, verified job as a hidden check. If its new result differs from the old one, something changed (a worker, a tool version, the data)."""
+    need_admin(request, x_admin_token)
+    job_id = b.job_id
+    c = db()
+    j = c.execute("SELECT * FROM jobs WHERE id=? AND status='done' AND metrics IS NOT NULL", (job_id,)).fetchone()
+    if not j:
+        raise HTTPException(404, "that job is not finished")
+    if j["control"] is not None or j["expected"]:
+        raise HTTPException(409, "that job is already a check job")
+    c.execute("INSERT INTO jobs(name,syndrome,gene,kind,yaml,min_vram,priority,created,need,submitter,engine,batch,on_done,expected) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+              (j["name"], j["syndrome"], j["gene"], j["kind"], j["yaml"], j["min_vram"], j["priority"], time.time(), REPLICAS, j["submitter"], j["engine"], None, None, j["metrics"]))
+    return {"check_job_id": c.execute("SELECT last_insert_rowid()").fetchone()[0], "copy_of": job_id}
+
+@app.get("/api/admin/controls")
+def list_controls(request: Request, x_admin_token: Optional[str] = Header(None)):
+    need_admin(request, x_admin_token)
+    c = db()
+    rows = c.execute("SELECT id,name,engine,status,control,quality,spread,error FROM jobs WHERE expected IS NOT NULL ORDER BY id").fetchall()
+    out = []
+    for r in rows:
+        d = dict(r)
+        d["workers"] = [w["worker"] for w in c.execute("SELECT worker FROM runs WHERE job_id=? AND status='done'", (r["id"],)).fetchall()]
+        out.append(d)
+    return {"total": len(out), "ok": sum(1 for d in out if d["control"] == "ok"), "failed": sum(1 for d in out if d["control"] == "fail"), "jobs": out}
 
 @app.post("/api/admin/requeue")
 def admin_requeue(request: Request, b: Ids, x_admin_token: Optional[str] = Header(None)):
