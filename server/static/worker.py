@@ -12,6 +12,61 @@ try:
 except ImportError:
     psutil = None
 
+import datetime, socket
+
+def _setup_log():
+    """Also write everything this worker prints to ~/FoldingHub/helper.log (timestamped), so a problem can be looked at after the window is closed."""
+    try:
+        d = pathlib.Path.home() / "FoldingHub"; d.mkdir(exist_ok=True)
+        f = d / "helper.log"
+        if f.exists() and f.stat().st_size > 2_000_000:
+            f.replace(d / "helper.old.log")
+        fh = open(f, "a", encoding="utf-8", errors="replace", buffering=1)
+    except Exception:
+        return None
+    class Tee:
+        def __init__(self, s): self.s, self.start = s, True
+        def write(self, t):
+            if self.s is not None:
+                try: self.s.write(t)
+                except Exception: pass
+            try:
+                for part in t.splitlines(True):
+                    if self.start and part.strip(): fh.write(datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S  "))
+                    fh.write(part); self.start = part.endswith("\n")
+            except Exception: pass
+            return len(t)
+        def flush(self):
+            try:
+                if self.s is not None: self.s.flush()
+                fh.flush()
+            except Exception: pass
+        def isatty(self): return False
+        def __getattr__(self, n):
+            if self.s is None: raise AttributeError(n)
+            return getattr(self.s, n)
+    sys.stdout, sys.stderr = Tee(sys.stdout), Tee(sys.stderr)
+    return f
+
+_diag_at = [0.0]
+def net_diag(server):
+    """When the site does not answer, say which network addresses of it this computer can and cannot connect to (at most once every 5 minutes)."""
+    if time.time() - _diag_at[0] < 300: return
+    _diag_at[0] = time.time()
+    try:
+        from urllib.parse import urlparse
+        u = urlparse(server); port = u.port or (443 if u.scheme == "https" else 80)
+        infos = socket.getaddrinfo(u.hostname, port, type=socket.SOCK_STREAM)
+    except Exception as e:
+        print("  network check: cannot look up the site's address:", e); return
+    for fam, _, _, _, sa in infos[:6]:
+        kind, t0 = ("IPv6" if fam == socket.AF_INET6 else "IPv4"), time.time()
+        try:
+            with socket.create_connection(sa[:2], timeout=8): pass
+            print(f"  network check: {kind} {sa[0]} connects in {time.time() - t0:.1f} s")
+        except Exception as e:
+            print(f"  network check: {kind} {sa[0]} FAILED after {time.time() - t0:.1f} s: {e}")
+
 def scan():
     gpu, vram = "none", 0
     if shutil.which("nvidia-smi"):
@@ -692,6 +747,8 @@ def show_points(a, wid, name=""):
         pass
 
 def main():
+    logf = _setup_log()
+    if logf: print("Helper log file:", logf)
     ap = argparse.ArgumentParser()
     ap.add_argument("--server", required=True)
     ap.add_argument("--syndrome", default="", help="only take jobs for this condition (e.g. PWS)")
@@ -746,9 +803,11 @@ def main():
             now = [e for e in engines if not (e == "boltz" and busy)]       # a busy graphics card only pauses structure jobs
             if not in_hours(a.hours) or not now:
                 time.sleep(120); continue
+            _t0 = time.time()
             r = requests.post(f"{a.server}/api/claim", timeout=30,
                               json={"worker": wid, "vram_gb": h["vram_gb"], "syndrome": a.syndrome, "engines": now, "caps": ["altpam", "oligo"] + (["rnafold"] if have_vienna() else [])})
             job = r.json().get("job")
+            if time.time() - _t0 > 5: print(f"  (asking for a job took {time.time() - _t0:.0f} s)")
             if not job:
                 time.sleep(60); continue
             if pending_name:                       # a name can be set once the server has seen one of our runs
@@ -764,7 +823,7 @@ def main():
         except KeyboardInterrupt:
             return
         except requests.RequestException as e:
-            print("Server unreachable, retrying in 60 s:", e); time.sleep(60)
+            print("Server unreachable, retrying in 60 s:", type(e).__name__, e); net_diag(a.server); time.sleep(60)
 
 if __name__ == "__main__":
     main()
