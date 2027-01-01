@@ -17,12 +17,24 @@ def call(server, tok, path, payload=None):
     return json.load(U.urlopen(req, timeout=600))
 
 def build(db, src, new):
+    """src is one batch name, or ALL for every SpCas9 CRISPR job outside the alt-PAM batches that has no alt-PAM twin yet."""
     c = sqlite3.connect("file:" + pathlib.Path(db).as_posix() + "?mode=ro", uri=True); c.row_factory = sqlite3.Row
+    have = set()
+    for r in c.execute("SELECT name,gene,yaml FROM jobs WHERE engine='crispr' AND caps='altpam'"):
+        have.add((r["name"], r["gene"], json.dumps({k: v for k, v in json.loads(r["yaml"]).items() if k != "alt_pams"}, sort_keys=True)))
+    if src == "ALL":
+        q, args = "SELECT name,syndrome,gene,kind,yaml FROM jobs WHERE engine='crispr' AND COALESCE(caps,'')='' ORDER BY id", ()
+    else:
+        q, args = "SELECT name,syndrome,gene,kind,yaml FROM jobs WHERE batch=? AND engine='crispr' ORDER BY id", (src,)
     jobs = []
-    for r in c.execute("SELECT name,syndrome,gene,kind,yaml FROM jobs WHERE batch=? AND engine='crispr' ORDER BY id", (src,)):
+    for r in c.execute(q, args):
         spec = json.loads(r["yaml"])
-        if spec["system"] != "SpCas9" or spec.get("alt_pams"):
+        if spec.get("system") != "SpCas9" or spec.get("alt_pams"):
             continue
+        key = (r["name"], r["gene"], json.dumps(spec, sort_keys=True))
+        if key in have:
+            continue
+        have.add(key)
         spec["alt_pams"] = True
         jobs.append({"name": r["name"], "syndrome": r["syndrome"], "gene": r["gene"], "kind": r["kind"], "yaml": json.dumps(spec, separators=(",", ":")),
                      "priority": 1, "engine": "crispr", "batch": new, "on_done": "rank_guides"})
@@ -32,7 +44,7 @@ def main():
     here = pathlib.Path(__file__).resolve().parent.parent
     ap = argparse.ArgumentParser()
     ap.add_argument("--queue", action="store_true"); ap.add_argument("--analyze", action="store_true")
-    ap.add_argument("--src", default="pws-20261231-crispr"); ap.add_argument("--new", default="pws-20261231-altpam")
+    ap.add_argument("--src", default="pws-20261231-crispr", help="a batch name, or ALL"); ap.add_argument("--new", default="pws-20261231-altpam")
     ap.add_argument("--server", default="http://localhost:8000"); ap.add_argument("--env", default=str(here / ".env"))
     ap.add_argument("--db", default=str(here / "server" / "data" / "jobs.db")); ap.add_argument("--out", default=str(here / "pws-ranked-guides-altpam.csv"))
     a = ap.parse_args()

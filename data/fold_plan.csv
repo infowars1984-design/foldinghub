@@ -1,0 +1,137 @@
+gene,syndrome,accession,residues,status
+SNORD116,Prader-Willi syndrome,,,skipped: UniProt has no reviewed human entry for SNORD116
+MAGEL2,Prader-Willi syndrome,,,skipped: already has a fold job
+NDN,Prader-Willi syndrome,,,skipped: already has a fold job
+MKRN3,Prader-Willi syndrome,,,skipped: already has a fold job
+UBE3A,Angelman syndrome,Q05086,875,queued
+H19,Silver-Russell syndrome,,,skipped: UniProt has no reviewed human entry for H19
+CDKN1C,Beckwith-Wiedemann syndrome,P49918,316,queued
+MECP2,Rett syndrome,P51608,486,queued
+CDKL5,CDKL5 deficiency disorder,O76039,960,queued
+FMR1,Fragile X syndrome,Q06787,632,queued
+SYNGAP1,SYNGAP1-related disorder,Q96PV0,1343,queued
+STXBP1,STXBP1 encephalopathy,P61764,594,queued
+SHANK3,Phelan-McDermid syndrome,Q9BYB0,1806,queued
+FOXG1,FOXG1 syndrome,P55316,489,queued
+MEF2C,MEF2C haploinsufficiency syndrome,Q06413,473,queued
+TCF4,Pitt-Hopkins syndrome,P15884,667,queued
+ZEB2,Mowat-Wilson syndrome,O60315,1214,queued
+SLC9A6,Christianson syndrome,Q92581,701,queued
+ADNP,ADNP syndrome,Q9H2P0,1102,queued
+CHD8,CHD8-related disorder,Q9HCK8,2581,queued
+DYRK1A,DYRK1A syndrome,Q13627,763,queued
+GRIN2B,GRIN2B-related disorder,Q13224,1484,queued
+GRIN2A,GRIN2A-related disorder,Q12879,1464,queued
+SLC6A1,SLC6A1-related disorder,P30531,599,queued
+GABRB3,GABRB3-related disorder,P28472,473,queued
+YY1,Gabriele-de Vries syndrome,P25490,414,queued
+ASXL3,Bainbridge-Ropers syndrome,Q9C0F0,2248,queued
+RPS6KA3,Coffin-Lowry syndrome,P51812,740,queued
+EHMT1,Kleefstra syndrome,Q9H9B1,1298,queued
+KMT2D,Kabuki syndrome,O14686,,skipped: O14686 did not look like a human protein of 10 to 3000 residues
+KDM6A,Kabuki syndrome,O15550,1401,queued
+CREBBP,Rubinstein-Taybi syndrome,Q92793,2442,queued
+EP300,Rubinstein-Taybi syndrome,Q09472,2414,queued
+NIPBL,Cornelia de Lange syndrome,Q6KC79,2804,queued
+SMC1A,Cornelia de Lange syndrome,Q14683,1233,queued
+SMC3,Cornelia de Lange syndrome,Q9UQE7,1217,queued
+RAD21,Cornelia de Lange syndrome,O60216,631,queued
+HDAC8,Cornelia de Lange syndrome,Q9BY41,377,queued
+ARID1B,Coffin-Siris syndrome,Q8NFD5,2319,queued
+ARID1A,Coffin-Siris syndrome,O14497,2285,queued
+SMARCB1,Coffin-Siris syndrome,Q12824,385,queued
+SMARCA4,Coffin-Siris syndrome,P51532,1647,queued
+SMARCA2,Nicolaides-Baraitser syndrome,P51531,1590,queued
+NSD1,Sotos syndrome,Q96L73,2696,queued
+EZH2,Weaver syndrome,Q15910,746,queued
+DNMT3A,Tatton-Brown-Rahman syndrome,Q9Y6K1,912,queued
+KMT2A,Wiedemann-Steiner syndrome,Q03164,,skipped: Q03164 did not look like a human protein of 10 to 3000 residues
+ASXL1,Bohring-Opitz syndrome,Q8IXJ9,1541,queued
+ATRX,ATR-X syndrome,P46100,2492,queued
+KDM5C,Claes-Jensen syndrome,P41229,1560,queued
+KANSL1,Koolen-de Vries syndrome,Q7Z3B3,1105,queued
+CHD7,CHARGE syndrome,Q9P2D1,2997,queued
+SCN1A,Dravet syndrome,P35498,2009,queued
+SCN2A,SCN2A-related disorder,Q99250,2005,queued
+SCN8A,SCN8A-related disorder,Q9UQD0,1980,queued
+KCNQ2,KCNQ2-related disorder,O43526,872,queued
+KCNT1,KCNT1-related disorder,Q5JUK3,1230,queued
+SLC2A1,GLUT1 deficiency syndrome,P11166,492,queued
+CACNA1A,Episodic ataxia type 2,O00555,2506,queued
+TSC1,Tuberous sclerosis complex,Q92574,1164,queued
+TSC2,Tuberous sclerosis complex,P49815,1807,queued
+NF1,Neurofibromatosis type 1,P21359,2839,queued
+NF2,Neurofibromatosis type 2,P35240,595,queued
+PTPN11,Noonan syndrome,Q06124,593,queued
+SOS1,Noonan syndrome,Q07889,1333,queued
+RAF1,Noonan syndrome,P04049,648,queued
+KRAS,Noonan syndrome,P01116,189,queued
+HRAS,Costello syndrome,P01112,189,queued
+BRAF,Cardiofaciocutaneous syndrome,P15056,766,queued
+MAP2K1,Cardiofaciocutaneous syndrome,Q02750,393,queued
+MAP2K2,Cardiofaciocutaneous syndrome,P36507,400,queued
+SPRED1,Legius syndrome,Q7Z699,444,queued
+PTEN,PTEN hamartoma tumor syndrome,P60484,403,queued
+MTOR,Smith-Kingsmore syndrome,P42345,2549,queued
+GNAQ,Sturge-Weber syndrome,P50148,359,queued
+AHI1,Joubert syndrome,Q8N157,1196,queued
+CEP290,Joubert syndrome,O15078,2479,queued
+CC2D2A,Joubert syndrome,Q9P2K1,1620,queued
+TMEM67,Joubert syndrome,Q5HYA8,995,queued
+BBS1,Bardet-Biedl syndrome,Q8NFJ9,593,queued
+MKS1,Meckel-Gruber syndrome,Q9NXB0,559,queued
+ALMS1,Alstrom syndrome,Q8TCU4,,skipped: Q8TCU4 did not look like a human protein of 10 to 3000 residues
+DNAH5,Primary ciliary dyskinesia,Q8TE73,,skipped: Q8TE73 did not look like a human protein of 10 to 3000 residues
+DNAI1,Primary ciliary dyskinesia,Q9UI46,699,queued
+PAH,Phenylketonuria,P00439,452,queued
+GBA1,Gaucher disease,P04062,536,queued
+HEXA,Tay-Sachs disease,P06865,529,queued
+NPC1,Niemann-Pick disease type C,O15118,1278,queued
+NPC2,Niemann-Pick disease type C,P61916,151,queued
+IDUA,Hurler syndrome (MPS I),P35475,653,queued
+IDS,Hunter syndrome (MPS II),P22304,550,queued
+SGSH,Sanfilippo syndrome (MPS III),P51688,502,queued
+NAGLU,Sanfilippo syndrome (MPS III),P54802,743,queued
+HGSNAT,Sanfilippo syndrome (MPS III),Q68CP4,663,queued
+GNS,Sanfilippo syndrome (MPS III),P15586,552,queued
+GLA,Fabry disease,Q9UHE5,227,queued
+GAA,Pompe disease,P10253,952,queued
+ATP7B,Wilson disease,P35670,1465,queued
+ATP7A,Menkes disease,Q04656,1500,queued
+DHCR7,Smith-Lemli-Opitz syndrome,Q9UBM7,475,queued
+HPRT1,Lesch-Nyhan syndrome,P00492,218,queued
+ABCD1,X-linked adrenoleukodystrophy,P33897,745,queued
+DMD,Duchenne muscular dystrophy,P11532,,skipped: P11532 did not look like a human protein of 10 to 3000 residues
+SMN1,Spinal muscular atrophy,Q16637,294,queued
+DMPK,Myotonic dystrophy type 1,Q09013,629,queued
+PMP22,Charcot-Marie-Tooth disease,Q01453,160,queued
+MPZ,Charcot-Marie-Tooth disease,P25189,248,queued
+GJB1,Charcot-Marie-Tooth disease,P08034,283,queued
+MFN2,Charcot-Marie-Tooth disease,O95140,757,queued
+FXN,Friedreich ataxia,Q16595,210,queued
+ATM,Ataxia-telangiectasia,Q13315,,skipped: Q13315 did not look like a human protein of 10 to 3000 residues
+FBN1,Marfan syndrome,P35555,2871,queued
+COL5A1,Ehlers-Danlos syndrome (classical),P20908,1838,queued
+COL5A2,Ehlers-Danlos syndrome (classical),P05997,1499,queued
+COL3A1,Vascular Ehlers-Danlos syndrome,P02461,1466,queued
+TGFBR1,Loeys-Dietz syndrome,P36897,503,queued
+TGFBR2,Loeys-Dietz syndrome,P37173,567,queued
+SMAD3,Loeys-Dietz syndrome,P84022,425,queued
+COL1A1,Osteogenesis imperfecta,P02452,1464,queued
+COL1A2,Osteogenesis imperfecta,P08123,1366,queued
+FGFR3,Achondroplasia,P22607,806,queued
+FGFR2,Apert syndrome,P21802,821,queued
+FGFR1,Pfeiffer syndrome,P11362,822,queued
+TCOF1,Treacher Collins syndrome,Q13428,1488,queued
+TBX5,Holt-Oram syndrome,Q99593,518,queued
+JAG1,Alagille syndrome,P78504,1218,queued
+NOTCH2,Alagille syndrome,Q04721,2471,queued
+VPS13B,Cohen syndrome,Q7Z7G8,,skipped: Q7Z7G8 did not look like a human protein of 10 to 3000 residues
+ERCC6,Cockayne syndrome,Q03468,1493,queued
+ERCC8,Cockayne syndrome,Q13216,396,queued
+TREX1,Aicardi-Goutieres syndrome,Q9NSU2,314,queued
+RNASEH2A,Aicardi-Goutieres syndrome,O75792,299,queued
+SAMHD1,Aicardi-Goutieres syndrome,Q9Y3Z3,626,queued
+ADAR,Aicardi-Goutieres syndrome,P55265,1226,queued
+IFIH1,Aicardi-Goutieres syndrome,Q9BYX4,1025,queued
+WFS1,Wolfram syndrome,O76024,890,queued
