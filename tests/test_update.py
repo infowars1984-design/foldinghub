@@ -37,6 +37,56 @@ ok("file longer than announced is refused", p3 is None and not (pathlib.Path(d) 
 p4 = C.download_update(info, log, d, opener(DATA[:-10]))
 ok("short file is refused", p4 is None)
 # apply: never runs anything here
+
+# ---- new in 1.1.6: what reaches the disk is checked too, and the swap is checked and can be rolled back
+import builtins
+class BadDisk:                      # a file object that silently writes zeros into the middle of what it is given
+    def __init__(self, f): self.f = f; self.n = 0
+    def write(self, b):
+        self.n += len(b)
+        if self.n > 1024: b = b"\0" * len(b)
+        return self.f.write(b)
+    def __enter__(self): return self
+    def __exit__(self, *a): self.f.close()
+real_open = builtins.open
+def bad_open(path, mode="r", *a, **k):
+    f = real_open(path, mode, *a, **k)
+    return BadDisk(f) if "w" in mode and str(path).endswith(".download") else f
+C.open = bad_open
+big = bytes(range(256)) * 20000
+info_big = {"version": "9", "file": "FoldingHubHelper.exe", "size": len(big), "sha256": hashlib.sha256(big).hexdigest()}
+d3 = tempfile.mkdtemp()
+pb = C.download_update(info_big, lambda m: None, d3, opener(big, []))
+del C.open
+ok("a file damaged while being saved is refused, and nothing is left behind", pb is None and not list(pathlib.Path(d3).iterdir()))
+pg = C.download_update(info_big, lambda m: None, tempfile.mkdtemp(), opener(big, []))
+ok("the same file saved normally is accepted", pg is not None and pg.read_bytes() == big)
+sc = C.update_script("C:/u/new.exe", "C:/Folding Hub/App.exe", 77, "C:/t/log.txt", "ab" * 32)
+L = sc.split("\r\n")
+ix = lambda t: next(i for i, l in enumerate(L) if t in l)
+ok("script renames the old program aside before moving the new one in", ix('move /y "C:/Folding Hub/App.exe" "C:/Folding Hub/App.exe.old"') < ix('move /y "C:/u/new.exe"'))
+ok("script checks the new file's fingerprint before starting it", ix("certutil") < ix(':done') < ix('start ""'))
+ok("script puts the old program back if the check fails", "goto rollback" in L[ix("certutil") + 1] and ix(":rollback") < ix('move /y "C:/Folding Hub/App.exe.old"'))
+ok("script starts the new copy with a clean packaging environment", ix("PYINSTALLER_RESET_ENVIRONMENT=1") < ix('start ""'))
+ok("without a fingerprint the script still swaps (no check line)", "certutil" not in C.update_script("a", "b", 1, "l"))
+
+# ---- RNA add-on button support
+msgs = []
+os.environ["FOLDING_HUB_HOME"] = tempfile.mkdtemp()
+ok("no private Python yet: the RNA add-on says to run setup first and does not crash", C.install_rna(msgs.append) is False and any("main setup" in m for m in msgs) and C.rna_installed() is False)
+ok("ViennaRNA is in the list of extra packages", C.RNA_PACKAGES == ["ViennaRNA"])
+
+# ---- site links and restart
+ok("site address with no scheme gets https", C.site_url("foldinghub.org", "/leaderboard.html") == "https://foldinghub.org/leaderboard.html")
+ok("trailing slash and spaces are tidied", C.site_url("  https://foldinghub.org/ ", "/leaderboard.html") == "https://foldinghub.org/leaderboard.html")
+ok("empty address falls back to the official site", C.site_url("") == "https://foldinghub.org")
+rs = C.restart_script("C:/Folding Hub/App.exe", 55, "C:/t/r.log").split("\r\n")
+ok("restart script waits for this program, resets the packaging environment, then starts it", any("PID eq 55" in l for l in rs) and [i for i, l in enumerate(rs) if "PYINSTALLER_RESET_ENVIRONMENT=1" in l][0] < [i for i, l in enumerate(rs) if l.startswith('start ""')][0])
+seen = []
+class P:
+    def __init__(self, cmd, **kw): seen.append((cmd, kw))
+ok("restart from source starts a new copy of this program", C.restart_app(lambda m: None, popen=P) is True and seen and seen[0][0][0] == sys.executable)
+
 launched = []
 class FakePopen:
     def __init__(self, cmd, **kw): launched.append(cmd)

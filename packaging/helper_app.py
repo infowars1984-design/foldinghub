@@ -72,6 +72,7 @@ def gui():
         core.save_config(cfg)
 
     bar = ttk.Frame(root); bar.pack(fill="x", **pad)
+    bar2 = ttk.Frame(root); bar2.pack(fill="x", padx=12, pady=(0, 6))       # second row: links, restart, add-ons
     btn = ttk.Button(bar); btn.pack(side="left")
     def do_results():
         collect(); s = server.get().strip()
@@ -88,6 +89,24 @@ def gui():
         collect(); w = WORKS[work.get()]
         threading.Thread(target=lambda: core.self_test(server.get().strip(), w, log), daemon=True).start()
     ttk.Button(bar, text="Test my setup", command=do_test).pack(side="left", padx=8)
+    ttk.Button(bar2, text="Start page", command=lambda: webbrowser.open(core.site_url(server.get()))).pack(side="left", padx=8)
+    ttk.Button(bar2, text="Top 100", command=lambda: webbrowser.open(core.site_url(server.get(), "/leaderboard.html"))).pack(side="left", padx=8)
+    def do_restart():
+        if not messagebox.askyesno("Restart Folding Hub Helper", "Restart the app now? Any job in progress goes back in the queue."): return
+        runner.stop()
+        if core.restart_app(log): root.after(500, root.destroy)
+    ttk.Button(bar2, text="Restart app", command=do_restart).pack(side="left", padx=8)
+    rna_btn = ttk.Button(bar2, text="Add RNA folding (2 MB)"); rna_btn.pack(side="left", padx=8)
+    def do_rna():
+        rna_btn.config(state="disabled", text="Installing...")
+        def go():
+            ok = core.install_rna(log)
+            root.after(0, lambda: rna_btn.config(state="disabled" if ok else "normal", text="RNA folding: installed" if ok else "Add RNA folding (2 MB)"))
+        threading.Thread(target=go, daemon=True).start()
+    rna_btn.config(command=do_rna)
+    def rna_check():
+        if core.rna_installed(): root.after(0, lambda: rna_btn.config(state="disabled", text="RNA folding: installed"))
+    threading.Thread(target=rna_check, daemon=True).start()
     upd = {"info": None}
     def do_update():
         info = upd["info"]
@@ -98,7 +117,7 @@ def gui():
             path = core.download_update(info, log)
             if not path: return
             runner.stop()
-            res = core.apply_update(path, log)
+            res = core.apply_update(path, log, sha256=info["sha256"])
             if res == "restart": root.after(500, root.destroy)
         threading.Thread(target=go, daemon=True).start()
     upd_bar = ttk.Frame(root)
@@ -116,7 +135,7 @@ def gui():
             elif not quiet:
                 log(f"You have the newest version ({core.APP_VERSION}), or the update check could not be reached.")
         threading.Thread(target=go, daemon=True).start()
-    ttk.Button(bar, text="Check for updates", command=lambda: do_check()).pack(side="left", padx=8)
+    ttk.Button(bar2, text="Check for updates", command=lambda: do_check()).pack(side="left", padx=8)
     state = ttk.Label(bar, text=""); state.pack(side="left", padx=8)
     prog = ttk.Frame(root); prog.pack(fill="x", padx=12)
     pbar = ttk.Progressbar(prog, mode="indeterminate"); stage = ttk.Label(prog, text="", foreground="#555")

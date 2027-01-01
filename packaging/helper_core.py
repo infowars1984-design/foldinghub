@@ -1,14 +1,15 @@
 """Logic for the Folding Hub Helper (no window code here, so it can be tested without a screen)."""
-import os, sys, json, shutil, subprocess, platform, tarfile, zipfile, tempfile, urllib.request, pathlib, time
+import re, os, sys, json, shutil, subprocess, platform, tarfile, zipfile, tempfile, urllib.request, pathlib, time
 
 CUDA_INDEX = "https://download.pytorch.org/whl/cu128"
 PACKAGES = ["boltz", "requests", "psutil", "pyyaml", "numpy"]
 LIGHT_PACKAGES = ["requests", "psutil", "pyyaml", "numpy"]
+RNA_PACKAGES = ["ViennaRNA"]                                 # RNA structure prediction, about 2 MB
 DOCK_PACKAGES = ["rdkit", "meeko", "gemmi", "scipy"]      # drug docking; AutoDock Vina itself is fetched by the worker, checksum verified
 UV_BASE = "https://github.com/astral-sh/uv/releases/latest/download/"
 UV_FILES = {("Windows", "AMD64"): "uv-x86_64-pc-windows-msvc.zip", ("Linux", "x86_64"): "uv-x86_64-unknown-linux-gnu.tar.gz",
             ("Linux", "aarch64"): "uv-aarch64-unknown-linux-gnu.tar.gz"}
-APP_VERSION = "1.1.5"
+APP_VERSION = "1.1.8"
 UA = f"FoldingHubHelper/{APP_VERSION} (+https://foldinghub.org)"     # Cloudflare's Browser Integrity Check blocks the stock Python agent
 urllib.request.install_opener(urllib.request.build_opener())
 urllib.request._opener.addheaders = [("User-Agent", UA)]
@@ -108,6 +109,39 @@ def run_logged(cmd, log):
         if line: log(line)
     return p.wait()
 
+def rna_installed():
+    """True when the app's private Python can import ViennaRNA."""
+    try:
+        py = venv_python()
+        return py.exists() and subprocess.run([str(py), "-c", "import RNA"], capture_output=True, creationflags=NOWIN, timeout=60).returncode == 0
+    except Exception:
+        return False
+
+def install_rna(log):
+    """Adds RNA structure prediction (ViennaRNA, about 2 MB) to the app's private Python. Returns True on success."""
+    try:
+        if not venv_python().exists():
+            log("Run the main setup first (the big button), then add this.")
+            return False
+        uv = ensure_uv(log)
+        if run_logged([uv, "pip", "install", "--python", venv_python()] + RNA_PACKAGES, log):
+            log("The RNA add-on did not install. Copy the messages above and send them to the site owner.")
+            return False
+        if not rna_installed():
+            log("Installed, but it could not be loaded. Copy the messages above and send them to the site owner.")
+            return False
+        f = data_dir() / "installed.json"
+        try:
+            d = json.loads(f.read_text())
+            d["packages"] = sorted(set(d.get("packages", [])) | set(RNA_PACKAGES)); f.write_text(json.dumps(d))
+        except Exception:
+            pass
+        log("RNA folding is installed. If the helper is running, press Stop and then Start so it can take RNA folding jobs.")
+        return True
+    except Exception as e:
+        log(f"RNA add-on failed: {e}")
+        return False
+
 def ensure_uv(log):
     exe = data_dir() / "bin" / ("uv.exe" if os.name == "nt" else "uv")
     if exe.exists():
@@ -143,6 +177,7 @@ def install_components(log, packages=None, with_torch=True, light=False, dock=Fa
             packages = LIGHT_PACKAGES; with_torch = False
         if dock:
             packages = (packages or PACKAGES) + DOCK_PACKAGES
+        packages = list(packages or PACKAGES) + [x for x in RNA_PACKAGES if x not in (packages or PACKAGES)]
         if with_torch:
             log("Installing GPU PyTorch (large download, 5 to 15 minutes)...")
             if run_logged([uv, "pip", "install", "--python", py, "torch", "--extra-index-url", CUDA_INDEX], log): return False
@@ -342,7 +377,14 @@ def download_update(info, log, dest_dir=None, opener=None):
                 h.update(b); f.write(b)
         if n != info["size"] or h.hexdigest() != info["sha256"]:
             raise ValueError("the downloaded file does not match its official fingerprint")
-        log("Checked: the file matches its official fingerprint.")
+        # The bytes were fine in memory; check what actually reached the disk too (a disk or sync problem can leave a full-size file with holes).
+        h2 = hashlib.sha256()
+        with open(out, "rb") as f:
+            for b in iter(lambda: f.read(1 << 20), b""):
+                h2.update(b)
+        if out.stat().st_size != info["size"] or h2.hexdigest() != info["sha256"]:
+            raise ValueError("the file was damaged while saving it to disk")
+        log("Checked: the file matches its official fingerprint, also as saved on disk.")
         return out
     except Exception as e:
         log(f"Update NOT installed: {e}")
@@ -350,7 +392,92 @@ def download_update(info, log, dest_dir=None, opener=None):
         except OSError: pass
         return None
 
-def apply_update(new_file, log, target=None, pid=None, popen=None):
+def update_script(new_file, target, pid, logf, sha256=None):
+    """The Windows batch file that waits for this program to exit, swaps the new file in, checks it, restarts (or puts the old program back)."""
+    return "\r\n".join([
+        "@echo off",
+        f'echo %date% %time% waiting for pid {pid} > "{logf}"',
+        "set N=0",
+        ":wait",
+        f'tasklist /FI "PID eq {pid}" 2>nul | find "{pid}" >nul',
+        "if not errorlevel 1 (ping -n 2 127.0.0.1 >nul & goto wait)",
+        ":move",
+        f'move /y "{target}" "{target}.old" >nul 2>>"{logf}"',
+        "if errorlevel 1 goto retry",
+        f'move /y "{new_file}" "{target}" >nul 2>>"{logf}"',
+        "if errorlevel 1 goto rollback",
+    ] + ([
+        f'certutil -hashfile "{target}" SHA256 2>nul | findstr /i "{sha256}" >nul',
+        "if errorlevel 1 goto rollback",
+    ] if sha256 else []) + [
+        ":done",
+        f'echo %date% %time% swapped and checked >> "{logf}"',
+        f'del "{target}.old" >nul 2>&1',
+        "set PYINSTALLER_RESET_ENVIRONMENT=1",      # the new copy must not reuse this copy's unpacked files (they are gone once it exits)
+        "set _MEIPASS2=",
+        f'start "" "{target}"',
+        '(goto) 2>nul & del "%~f0"',
+        ":retry",
+        "set /a N+=1",
+        "if %N% GEQ 30 goto fail",
+        "ping -n 2 127.0.0.1 >nul",
+        "goto move",
+        ":rollback",
+        f'echo %date% %time% the new file did not check out, putting the old program back >> "{logf}"',
+        f'if exist "{target}" del "{target}" >nul 2>&1',
+        f'move /y "{target}.old" "{target}" >nul 2>>"{logf}"',
+        f'start "" "{target}"',
+        '(goto) 2>nul & del "%~f0"',
+        ":fail",
+        f'echo %date% %time% could not replace the program >> "{logf}"',
+""])
+
+
+def site_url(address, page=""):
+    """The site address typed in the app (with or without https://), plus a page path. Falls back to the official site."""
+    a = (address or "").strip().rstrip("/") or "https://foldinghub.org"
+    if not re.match(r"^https?://", a, re.I): a = "https://" + a
+    return a + page
+
+def restart_script(target, pid, logf):
+    """Windows batch file: wait for this program to exit, then start it again with a clean packaging environment."""
+    return "\r\n".join([
+        "@echo off",
+        f'echo %date% %time% restart: waiting for pid {pid} > "{logf}"',
+        "set N=0",
+        ":wait",
+        f'tasklist /FI "PID eq {pid}" 2>nul | find "{pid}" >nul',
+        "if not errorlevel 1 (set /a N+=1 & if %N% LSS 60 (ping -n 2 127.0.0.1 >nul & goto wait))",
+        "set PYINSTALLER_RESET_ENVIRONMENT=1",
+        "set _MEIPASS2=",
+        f'start "" "{target}"',
+        '(goto) 2>nul & del "%~f0"',
+        ""])
+
+def restart_app(log, popen=None):
+    """Closes nothing itself: arranges for a fresh copy of this app to start once this one exits. Returns True when that is arranged."""
+    try:
+        if getattr(sys, "frozen", False) and os.name == "nt":
+            bat = pathlib.Path(tempfile.gettempdir()) / "foldinghub-restart.bat"
+            bat.write_text(restart_script(pathlib.Path(sys.executable), os.getpid(), pathlib.Path(tempfile.gettempdir()) / "foldinghub-restart.log"))
+            run = popen or subprocess.Popen
+            flags = NOWIN | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+            try:
+                run(["cmd", "/c", str(bat)], creationflags=flags | 0x01000000, close_fds=True)
+            except OSError:
+                run(["cmd", "/c", str(bat)], creationflags=flags, close_fds=True)
+            return True
+        if not getattr(sys, "frozen", False):
+            env = dict(os.environ)
+            (popen or subprocess.Popen)([sys.executable] + sys.argv, env=env, close_fds=True)
+            return True
+        log("Restart is only set up for Windows. Close the app and open it again.")
+        return False
+    except Exception as e:
+        log(f"Could not restart: {e}")
+        return False
+
+def apply_update(new_file, log, target=None, pid=None, popen=None, sha256=None):
     """Windows, running as the packaged program: swap the new file in after this program exits, then start it again.
     Anywhere else (or if the folder cannot be written): save the file in Downloads and say so. Returns 'restart', 'saved' or 'failed'."""
     new_file = pathlib.Path(new_file)
@@ -363,29 +490,7 @@ def apply_update(new_file, log, target=None, pid=None, popen=None):
             pid = pid or os.getpid()
             tmpdir = pathlib.Path(tempfile.gettempdir())
             logf = tmpdir / "foldinghub-update.log"
-            bat.write_text("\r\n".join([
-                "@echo off",
-                f'echo %date% %time% waiting for pid {pid} > "{logf}"',
-                "set N=0",
-                ":wait",
-                f'tasklist /FI "PID eq {pid}" 2>nul | find "{pid}" >nul',
-                "if not errorlevel 1 (ping -n 2 127.0.0.1 >nul & goto wait)",
-                ":move",
-                f'move /y "{new_file}" "{target}" >nul 2>>"{logf}"',
-                "if not errorlevel 1 goto done",
-                "set /a N+=1",
-                "if %N% GEQ 30 goto fail",
-                "ping -n 2 127.0.0.1 >nul",
-                "goto move",
-                ":done",
-                f'echo %date% %time% swapped >> "{logf}"',
-                "set PYINSTALLER_RESET_ENVIRONMENT=1",      # the new copy must not reuse this copy's unpacked files (they are gone once it exits)
-                "set _MEIPASS2=",
-                f'start "" "{target}"',
-                '(goto) 2>nul & del "%~f0"',
-                ":fail",
-                f'echo %date% %time% could not replace the program >> "{logf}"',
-                ""]))
+            bat.write_text(update_script(new_file, target, pid, logf, sha256))
             run = popen or subprocess.Popen
             flags = NOWIN | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
             try:

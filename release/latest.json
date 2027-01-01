@@ -1,9 +1,9 @@
 {
- "version": "1.1.5",
- "notes": "Version bump to test the update button",
+ "version": "1.1.8",
+ "notes": "Adds Start page, Top 100 and Restart buttons",
  "windows": {
   "file": "FoldingHubHelper.exe",
-  "sha256": "6522e2d986c17d685ea4ce1240c39a3df2f8b7690bc43eb6d911b70738476053",
-  "size": 13215527
+  "sha256": "54f044dd412507113984f47a788350b4667b19bddde022c45384291df3d4c59b",
+  "size": 13222454
  }
 }
