@@ -19,7 +19,67 @@ def _campaign_meta():
     except Exception:
         return {}
 
-def rank_guides(c, batch):
+
+# ---------------------------------------------------------------- independent genome check
+_COMP = str.maketrans("ACGT", "TGCA")
+
+def _rc(x):
+    return x.translate(_COMP)[::-1]
+
+def _ensembl_seq(chrom, start, end):
+    """Reference sequence (GRCh38) from Ensembl, cached on disk. Raises if the network is unreachable."""
+    import discover
+    net = _NET.get("n") or _NET.setdefault("n", discover.Net(os.environ.get("CACHE_DIR") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data", "cache")))
+    ch = {"M": "MT"}.get(chrom.replace("chr", ""), chrom.replace("chr", ""))
+    d = net.json(f"{discover.ENSEMBL}/sequence/region/human/{ch}:{start}..{end}:1?coord_system_version=GRCh38", tries=2, timeout=30)
+    return d["seq"].upper()
+
+_NET = {}
+MAX_CHECKED = 400
+
+def genome_check(row, fetch=None):
+    """Look up the reference genome at the reported position and confirm the guide is really there.
+    Position is the leftmost base of the whole target site: the guide then its PAM on the + strand, or the PAM then the guide's reverse complement on the - strand.
+    Returns 'confirmed', 'not checked: <why>' or 'MISMATCH: <why>'."""
+    try:
+        pos = int(row.get("position_GRCh38"))
+    except (TypeError, ValueError):
+        return "not checked: no position"
+    chrom, st, sp, system = str(row.get("chrom") or ""), row.get("strand"), (row.get("spacer") or "").upper(), row.get("system") or "SpCas9"
+    if not chrom or st not in ("+", "-") or not sp:
+        return "not checked: no position"
+    fetch = fetch or _ensembl_seq
+    try:
+        if system == "SpCas9" and len(sp) == 20:
+            seq = fetch(chrom, pos, pos + 22)
+            site = seq if st == "+" else _rc(seq)
+            if len(site) != 23:
+                return "not checked: short sequence returned"
+            if site[:20] != sp:
+                return "MISMATCH: the guide is not at this position"
+            if site[21:23] != "GG":
+                return "MISMATCH: no NGG PAM next to the guide"
+            return "confirmed"
+        seq = fetch(chrom, max(pos - 10, 1), pos + len(sp) + 40)
+        return "confirmed (guide found; PAM not checked)" if sp in seq or _rc(sp) in seq else "MISMATCH: the guide is not near this position"
+    except Exception as e:
+        return "not checked: lookup failed (" + str(e)[:50] + ")"
+
+def add_genome_check(rows, fetch=None, limit=MAX_CHECKED):
+    n, down = 0, False
+    for r in rows:
+        if down:
+            r["genome_check"] = "not checked: Ensembl unreachable"
+        elif n < limit and r.get("position_GRCh38") not in ("", None):
+            r["genome_check"] = genome_check(r, fetch); n += 1
+            down = r["genome_check"].startswith("not checked: lookup failed")      # give up after the first failure so an offline server is not slowed down
+        else:
+            r["genome_check"] = "not checked: no position" if r.get("position_GRCh38") in ("", None) else "not checked: limit"
+    return {"checked": sum(not r["genome_check"].startswith("not checked") for r in rows),
+            "confirmed": sum(r["genome_check"].startswith("confirmed") for r in rows),
+            "mismatch": sum(r["genome_check"].startswith("MISMATCH") for r in rows)}
+
+def rank_guides(c, batch, fetch=None):
     jobs = c.execute("SELECT id,name,status,yaml,result,syndrome FROM jobs WHERE batch=? AND engine='crispr' ORDER BY id", (batch,)).fetchall()
     if not jobs:
         raise ValueError("no CRISPR jobs in this batch")
@@ -58,17 +118,20 @@ def rank_guides(c, batch):
             ann[g["id"]] = {"target": tname, "chrom": g.get("chrom", ""), "position_GRCh38": g.get("pos", ""), "strand": g.get("strand", ""), "design_score": g.get("score", "")}
     for r in rows:
         r.update(ann.get(r["guide"], {"target": "", "chrom": "", "position_GRCh38": "", "strand": "", "design_score": ""}))
+    gc = add_genome_check(rows, fetch)
     missing = sorted(chroms - done)
     maxmm = max(g["maxmm"] for g in guides.values())
     summary = {"title": "CRISPR guide specificity", "guides": len(rows), "chromosomes_searched": len(done), "chromosomes_total": len(chroms),
-               "missing": missing, "max_mismatches_searched": maxmm,
+               "missing": missing, "max_mismatches_searched": maxmm, "genome_position_check": gc,
                "better": sum(r["triage"].startswith("better") for r in rows),
                "note": ("Counts of places in the reference genome that match each guide with up to %d mismatches next to a valid PAM. "
                         "'better' = the one intended perfect site and nothing within 2 mismatches; 'caution' = sites within 2 mismatches, or no perfect site found; "
                         "'avoid' = more than one perfect site or a site with 1 mismatch. This is a simple screen, not a measured cutting score, and it does not "
                         "weigh where the mismatches fall or whether a site is in a gene. Check a shortlist with CRISPOR or Cas-OFFinder, then in the lab." % maxmm)
+                       + (f" Genome check: {gc['confirmed']} of {len(rows)} guides were looked up in the Ensembl reference genome and found at the reported position next to a valid PAM"
+                          + (f"; {gc['mismatch']} did NOT match and should not be used" if gc["mismatch"] else "") + "." if gc["checked"] else "")
                        + (f" INCOMPLETE: {len(missing)} chromosome job(s) did not finish ({', '.join(missing)})." if missing else "")}
-    cols = ["guide", "target", "spacer", "system", "chrom", "position_GRCh38", "strand", "design_score", "perfect_sites", "sites_1_mismatch", "sites_2_mismatch", "sites_3_mismatch", "sites_4_mismatch", "searched", "triage"]
+    cols = ["guide", "target", "spacer", "system", "chrom", "position_GRCh38", "strand", "design_score", "perfect_sites", "sites_1_mismatch", "sites_2_mismatch", "sites_3_mismatch", "sites_4_mismatch", "searched", "triage", "genome_check"]
     return summary, cols, rows
 
 # ---------------------------------------------------------------- structures
