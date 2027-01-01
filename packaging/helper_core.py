@@ -8,7 +8,7 @@ DOCK_PACKAGES = ["rdkit", "meeko", "gemmi", "scipy"]      # drug docking; AutoDo
 UV_BASE = "https://github.com/astral-sh/uv/releases/latest/download/"
 UV_FILES = {("Windows", "AMD64"): "uv-x86_64-pc-windows-msvc.zip", ("Linux", "x86_64"): "uv-x86_64-unknown-linux-gnu.tar.gz",
             ("Linux", "aarch64"): "uv-aarch64-unknown-linux-gnu.tar.gz"}
-APP_VERSION = "1.1.4"
+APP_VERSION = "1.1.5"
 UA = f"FoldingHubHelper/{APP_VERSION} (+https://foldinghub.org)"     # Cloudflare's Browser Integrity Check blocks the stock Python agent
 urllib.request.install_opener(urllib.request.build_opener())
 urllib.request._opener.addheaders = [("User-Agent", UA)]
