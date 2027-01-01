@@ -202,6 +202,11 @@ def post_complete(a, job, wid, metrics, zp):
     r.raise_for_status()
 
 def work_crispr(a, wid, job):
+    task = json.loads(job["yaml"]).get("task") if job["yaml"].lstrip().startswith("{") else None
+    if task == "oligo_offtarget":
+        return work_oligo(a, wid, job)
+    if task == "rna_fold":
+        return work_rnafold(a, wid, job)
     spec = check_crispr(job["yaml"])
     print(f"  Searching {spec['chrom']} for {len(spec['guides'])} guide(s) with up to {spec['max_mismatches']} mismatches")
     codes = load_chrom(genome_file(spec["genome"], spec["chrom"]))
@@ -212,6 +217,218 @@ def work_crispr(a, wid, job):
             z.writestr("hits.tsv", "\n".join(["\t".join(HIT_COLS)] + ["\t".join(map(str, r)) for r in rows]) + "\n")
         with open(zp, "rb") as fh:
             post_complete(a, job, wid, "{}", zp)
+
+# ---------------------------------------------------------------- Antisense / siRNA off-target search in the human transcriptome (CPU only)
+ENS_RELEASE = 115                                           # fixed here and in the job; a different release is a different dataset
+TRANSCRIPT_URL = {"cdna": "https://ftp.ensembl.org/pub/release-%d/fasta/homo_sapiens/cdna/Homo_sapiens.GRCh38.cdna.all.fa.gz" % ENS_RELEASE,
+                  "ncrna": "https://ftp.ensembl.org/pub/release-%d/fasta/homo_sapiens/ncrna/Homo_sapiens.GRCh38.ncrna.fa.gz" % ENS_RELEASE}   # never taken from a job
+OLIGO_COLS = ("oligo", "transcript", "gene", "biotype", "start", "mismatches", "site")
+SEED_COLS = ("oligo", "gene", "sites", "transcripts")
+OLIGO_BASE = {"task", "oligos", "max_mismatches", "source", "release", "seed"}
+
+def oligo_check_seqs(d):
+    import re
+    if not isinstance(d["oligos"], list) or not 1 <= len(d["oligos"]) <= 10:
+        raise ValueError("oligo job rejected")
+    seen = set()
+    for g in d["oligos"]:
+        if not isinstance(g, dict) or set(g) != {"id", "seq"} or not re.fullmatch(r"[A-Za-z0-9_.+-]{1,40}", str(g["id"])) or g["id"] in seen \
+                or not re.fullmatch(r"[ACGT]{16,30}", str(g["seq"])) or len(g["seq"]) // (d["max_mismatches"] + 1) < 4:
+            raise ValueError("oligo job rejected")
+        seen.add(g["id"])
+
+def check_oligo(text):
+    """Refuse anything but a plain transcriptome search, even if the server were compromised."""
+    d = json.loads(text)
+    if not isinstance(d, dict) or set(d) != OLIGO_BASE or d["task"] != "oligo_offtarget" or d["source"] not in TRANSCRIPT_URL \
+            or d["release"] != ENS_RELEASE or not isinstance(d["seed"], bool) or isinstance(d["release"], bool):
+        raise ValueError("oligo job rejected: unexpected content")
+    if not isinstance(d["max_mismatches"], int) or isinstance(d["max_mismatches"], bool) or not 0 <= d["max_mismatches"] <= 3:
+        raise ValueError("oligo job rejected")
+    oligo_check_seqs(d)
+    return d
+
+def transcript_file(source, log=print):
+    """Finds the transcript file in the cache folder, or downloads it once from the fixed address above."""
+    folder = pathlib.Path(os.environ.get("FOLDINGHUB_GENOME_DIR") or pathlib.Path.home() / ".folding_hub_genomes") / f"ensembl{ENS_RELEASE}"
+    folder.mkdir(parents=True, exist_ok=True)
+    dest = folder / f"{source}.fa.gz"
+    if dest.exists():
+        return dest
+    log(f"  Downloading the Ensembl {ENS_RELEASE} {source} transcript file (one time, about 100 MB)...")
+    with requests.get(TRANSCRIPT_URL[source], stream=True, timeout=120) as r:
+        r.raise_for_status()
+        with open(str(dest) + ".part", "wb") as f:
+            for chunk in r.iter_content(1 << 20):
+                f.write(chunk)
+    os.replace(str(dest) + ".part", dest)
+    return dest
+
+def load_transcripts(path):
+    """Reads an Ensembl FASTA into one numpy array (A 0, C 1, G 2, T 3, anything else 4) with a 4 between transcripts,
+    plus where each transcript starts and its id, gene and biotype."""
+    import gzip, re, numpy as np
+    opener = gzip.open if str(path).endswith(".gz") else open
+    with opener(path, "rb") as f:
+        raw = f.read()
+    seqs, info = [], []
+    for rec in raw.split(b"\n>"):
+        rec = rec.lstrip(b">")
+        if not rec.strip(): continue
+        head, _, body = rec.partition(b"\n")
+        h = head.decode("ascii", "replace")
+        tid = h.split()[0]
+        sym = re.search(r"gene_symbol:(\S+)", h); gid = re.search(r"gene:(\S+)", h); bt = re.search(r"gene_biotype:(\S+)", h)
+        gene = sym.group(1) if sym else (gid.group(1).split(".")[0] if gid else tid)
+        info.append((tid, gene, bt.group(1) if bt else "unknown"))
+        seqs.append(body.replace(b"\n", b"").replace(b"\r", b""))
+    lens = np.array([len(x) for x in seqs], np.int64)
+    starts = np.concatenate([[0], np.cumsum(lens + 1)[:-1]]) if len(seqs) else np.zeros(0, np.int64)
+    arr = np.frombuffer(b"N".join(seqs), np.uint8)
+    lut = np.full(256, 4, np.uint8)
+    for i, ch in enumerate("ACGT"):
+        lut[ord(ch)] = i; lut[ord(ch.lower())] = i
+    return lut[arr], starts, info
+
+def _kmer_codes(codes, k):
+    """2-bit code of every k-long window; -1 where the window holds anything but A, C, G, T."""
+    import numpy as np
+    m = len(codes) - k + 1
+    if m <= 0: return np.zeros(0, np.int32)
+    kc = np.zeros(m, np.int32); bad = np.zeros(m, bool)
+    for j in range(k):
+        part = codes[j:j + m]
+        bad |= part > 3
+        kc = kc * 4 + (part & 3)
+    kc[bad] = -1
+    return kc
+
+def _encode(arr):
+    v = 0
+    for x in arr: v = v * 4 + int(x)
+    return v
+
+def scan_oligos(codes, starts, info, spec, chunk=16_000_000):
+    """Every place in the transcripts that an oligo could pair with: the transcript matches the reverse complement of the oligo with at most
+    max_mismatches differences. Also (seed=true) every exact match of the seed, oligo letters 2 to 8, counted per gene (the way many siRNA
+    off-target effects work). An exact seed of the right length must occur in every site with few enough mismatches (pigeonhole), so only
+    those places are checked in full."""
+    import numpy as np
+    letters = np.array(list("ACGTN"))
+    lut = np.zeros(256, np.uint8)
+    for i, ch in enumerate("ACGT"): lut[ord(ch)] = i
+    comp = np.array([3, 2, 1, 0], np.uint8)
+    n, maxmm, L_ = len(codes), spec["max_mismatches"], None
+    rows, seed = [], {}
+    targets = []
+    for g in spec["oligos"]:
+        o = lut[np.frombuffer(g["seq"].encode(), np.uint8)]
+        targets.append((g["id"], comp[o[::-1]]))          # what the transcript must look like
+    for a in range(0, max(n, 1), chunk):
+        b = min(a + chunk, n)
+        sub = codes[a:min(b + 40, n)]
+        kcs = {}
+        def kc(k):
+            if k not in kcs: kcs[k] = _kmer_codes(sub, k)
+            return kcs[k]
+        for oid, t in targets:
+            L = len(t); seg = min(L // (maxmm + 1), 12)        # k-mer codes must fit in 32 bits
+            cands = []
+            for s in range(maxmm + 1):
+                off = s * seg
+                hit = np.flatnonzero(kc(seg) == _encode(t[off:off + seg])) - off
+                cands.append(hit)
+            p = np.unique(np.concatenate(cands)) if cands else np.zeros(0, np.int64)
+            p = p[(p >= 0) & (p < b - a) & (p + L <= len(sub))]
+            if len(p):
+                win = sub[p[:, None] + np.arange(L)[None, :]]
+                ok = (win < 4).all(1)
+                mm = (win != t[None, :]).sum(1)
+                for idx in np.flatnonzero(ok & (mm <= maxmm)):
+                    pos = int(p[idx]) + a
+                    ti = int(np.searchsorted(starts, pos, "right")) - 1
+                    tid, gene, bt = info[ti]
+                    rows.append((oid, tid, gene, bt, pos - int(starts[ti]) + 1, int(mm[idx]), "".join(letters[win[idx]])))
+            if spec["seed"]:
+                sd = t[L - 8:L - 1]
+                q = np.flatnonzero(kc(7) == _encode(sd))
+                q = q[(q >= 0) & (q < b - a)] + a
+                for pos in q:
+                    ti = int(np.searchsorted(starts, int(pos), "right")) - 1
+                    tid, gene, bt = info[ti]
+                    e = seed.setdefault((oid, gene), [0, set()])
+                    e[0] += 1; e[1].add(tid)
+        if len(rows) > MAX_HITS:
+            raise RuntimeError("too many hits: this job needs fewer mismatches")
+    rows.sort(key=lambda r: (r[0], r[1], r[4]))
+    seed_rows = sorted((oid, gene, v[0], len(v[1])) for (oid, gene), v in seed.items())
+    return rows, seed_rows
+
+def work_oligo(a, wid, job):
+    spec = check_oligo(job["yaml"])
+    print(f"  Searching the Ensembl {spec['source']} transcripts for {len(spec['oligos'])} oligo(s) with up to {spec['max_mismatches']} mismatches")
+    codes, starts, info = load_transcripts(transcript_file(spec["source"]))
+    rows, seed_rows = scan_oligos(codes, starts, info, spec)
+    with tempfile.TemporaryDirectory() as td:
+        zp = pathlib.Path(td) / "result.zip"
+        with zipfile.ZipFile(zp, "w", zipfile.ZIP_DEFLATED) as z:
+            z.writestr("hits.tsv", "\n".join(["\t".join(OLIGO_COLS)] + ["\t".join(map(str, r)) for r in rows]) + "\n")
+            if spec["seed"]:
+                z.writestr("seed.tsv", "\n".join(["\t".join(SEED_COLS)] + ["\t".join(map(str, r)) for r in seed_rows]) + "\n")
+        post_complete(a, job, wid, "{}", zp)
+
+# ---------------------------------------------------------------- RNA secondary structure (ViennaRNA), optional
+FOLD_BASE = {"task", "seqs", "temperature", "vienna"}
+FOLD_COLS = ("id", "length", "mfe", "structure")
+
+def have_vienna():
+    try:
+        import RNA
+        return str(RNA.__version__).split(".")[0] == "2"
+    except Exception:
+        return False
+
+def check_rnafold(text):
+    """Refuse anything but a plain list of short RNA sequences to fold."""
+    import re
+    d = json.loads(text)
+    if not isinstance(d, dict) or set(d) != FOLD_BASE or d["task"] != "rna_fold" or d["vienna"] != 2 or isinstance(d["vienna"], bool):
+        raise ValueError("rna_fold job rejected: unexpected content")
+    t = d["temperature"]
+    if not isinstance(t, int) or isinstance(t, bool) or not 0 <= t <= 60:
+        raise ValueError("rna_fold job rejected: temperature")
+    g = d["seqs"]
+    if not isinstance(g, list) or not 1 <= len(g) <= 10:
+        raise ValueError("rna_fold job rejected: 1 to 10 sequences")
+    ids = set(); total = 0
+    for x in g:
+        if not isinstance(x, dict) or set(x) != {"id", "seq"} or not re.fullmatch(r"[A-Za-z0-9_.+-]{1,40}", str(x["id"])) or x["id"] in ids \
+                or not re.fullmatch(r"[ACGT]{8,1500}", str(x["seq"])):
+            raise ValueError("rna_fold job rejected: bad sequence entry")
+        ids.add(x["id"]); total += len(x["seq"])
+    if total > 6000:
+        raise ValueError("rna_fold job rejected: too long")
+    return d
+
+def fold_rows(spec):
+    import RNA
+    md = RNA.md(); md.temperature = float(spec["temperature"])
+    out = []
+    for x in spec["seqs"]:
+        s = x["seq"].replace("T", "U")
+        st, e = RNA.fold_compound(s, md).mfe()
+        out.append((x["id"], len(s), "%.2f" % e, st))
+    return out
+
+def work_rnafold(a, wid, job):
+    spec = check_rnafold(job["yaml"])
+    print(f"  Folding {len(spec['seqs'])} RNA sequence(s) at {spec['temperature']} C")
+    rows = fold_rows(spec)
+    with tempfile.TemporaryDirectory() as td:
+        zp = pathlib.Path(td) / "result.zip"
+        with zipfile.ZipFile(zp, "w", zipfile.ZIP_DEFLATED) as z:
+            z.writestr("fold.tsv", "\n".join(["\t".join(FOLD_COLS)] + ["\t".join(map(str, r)) for r in rows]) + "\n")
+        post_complete(a, job, wid, "{}", zp)
 
 # ---------------------------------------------------------------- Drug docking with AutoDock Vina (CPU only)
 VINA_VERSION = "1.2.5"
@@ -530,7 +747,7 @@ def main():
             if not in_hours(a.hours) or not now:
                 time.sleep(120); continue
             r = requests.post(f"{a.server}/api/claim", timeout=30,
-                              json={"worker": wid, "vram_gb": h["vram_gb"], "syndrome": a.syndrome, "engines": now, "caps": ["altpam"]})
+                              json={"worker": wid, "vram_gb": h["vram_gb"], "syndrome": a.syndrome, "engines": now, "caps": ["altpam", "oligo"] + (["rnafold"] if have_vienna() else [])})
             job = r.json().get("job")
             if not job:
                 time.sleep(60); continue

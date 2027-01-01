@@ -157,6 +157,86 @@ def rank_guides(c, batch, fetch=None, post=None):
     cols = ["guide", "target", "spacer", "system", "chrom", "position_GRCh38", "strand", "design_score", "perfect_sites", "sites_1_mismatch", "sites_2_mismatch", "sites_3_mismatch", "sites_4_mismatch", "alt_pam_sites_1_mismatch", "alt_pam_sites_2_mismatch", "alt_pam_sites_3_mismatch", "searched", "triage", "genome_check"] + extra
     return summary, cols, rows
 
+
+# ---------------------------------------------------------------- antisense / siRNA oligos
+def rank_oligos(c, batch):
+    """Merges the transcriptome searches of a batch into one table per oligo. An 'off-target' is a hit in a gene other than the job's target gene.
+    Only mature transcripts (Ensembl cDNA and non-coding RNA) are searched: introns and unspliced RNA are not, so this is a first screen."""
+    jobs = c.execute("SELECT id,name,status,yaml,result,gene FROM jobs WHERE batch=? AND engine='crispr' ORDER BY id", (batch,)).fetchall()
+    jobs = [j for j in jobs if _spec(j).get("task") == "oligo_offtarget"]
+    if not jobs:
+        raise ValueError("no oligo jobs in this batch")
+    ol, sources, done, seed_on = {}, set(), set(), False
+    for j in jobs:
+        s = _spec(j); sources.add(s["source"]); seed_on = seed_on or s["seed"]
+        for g in s["oligos"]:
+            ol.setdefault(g["id"], {"seq": g["seq"], "target": j["gene"], "maxmm": s["max_mismatches"], "src": set(), "seed": s["seed"], "on": 0,
+                                    "off": {}, "seedg": set()})
+    for j in jobs:
+        if j["status"] != "done" or not j["result"] or not os.path.exists(j["result"]):
+            continue
+        s = _spec(j)
+        with zipfile.ZipFile(j["result"]) as z:
+            for ln in z.read("hits.tsv").decode().splitlines()[1:]:
+                f = ln.split("\t"); o = ol[f[0]]; mm = int(f[5])
+                if f[2] == o["target"]:
+                    o["on"] += mm == 0
+                else:
+                    o["off"][f[2]] = min(o["off"].get(f[2], 9), mm)
+            if s["seed"]:
+                for ln in z.read("seed.tsv").decode().splitlines()[1:]:
+                    f = ln.split("\t"); ol[f[0]]["seedg"].add(f[1])
+        for g in s["oligos"]:
+            ol[g["id"]]["src"].add(s["source"])
+    rows = []
+    for oid, o in ol.items():
+        by = [sum(1 for v in o["off"].values() if v == k) for k in range(4)]
+        complete = len(o["src"]) == len(sources)
+        if by[0] or by[1]: tri, rk = "avoid", 2
+        elif by[2] or o["on"] == 0: tri, rk = "caution", 1
+        else: tri, rk = "better", 0
+        if not complete: tri += " (incomplete)"
+        closest = "; ".join(f"{g}({m} mm)" for g, m in sorted(o["off"].items(), key=lambda kv: (kv[1], kv[0]))[:6])
+        rows.append({"oligo": oid, "target_gene": o["target"], "sequence": o["seq"], "target_sites": o["on"], "off_target_genes_0_mismatch": by[0],
+                     "off_target_genes_1_mismatch": by[1], "off_target_genes_2_mismatch": by[2], "off_target_genes_3_mismatch": by[3],
+                     "closest_off_targets": closest, "seed_match_genes": len(o["seedg"]) if o["seed"] and complete else "",
+                     "searched": f"{len(o['src'])} of {len(sources)} transcript sets", "triage": tri, "_k": (rk, by[2], by[3], oid)})
+    rows.sort(key=lambda r: r["_k"])
+    for r in rows: del r["_k"]
+    summary = {"title": "Antisense / siRNA off-target screen", "oligos": len(rows), "transcript_sets": sorted(sources), "better": sum(r["triage"].startswith("better") for r in rows),
+               "note": ("Counts of genes other than the target that have a transcript matching each oligo's binding site with up to %d mismatches (Ensembl %d, human, "
+                        "mature transcripts only: introns and unspliced RNA are NOT searched, and neither is the genome). 'better' = the intended target is hit perfectly and "
+                        "no other gene is within 2 mismatches; 'caution' = another gene within 2 mismatches, or the target was not found; 'avoid' = another gene with a perfect or "
+                        "1-mismatch match. Paralogs of the target gene count as off-targets. seed_match_genes (siRNA only) is how many genes contain an exact match to letters 2 to 8 of the oligo "
+                        "anywhere in a transcript, which is common and only a rough hint. This is a simple screen, not a measured knockdown or toxicity prediction; check a shortlist "
+                        "with a dedicated tool and in the lab." % (max(o["maxmm"] for o in ol.values()), 115))}
+    cols = ["oligo", "target_gene", "sequence", "target_sites", "off_target_genes_0_mismatch", "off_target_genes_1_mismatch", "off_target_genes_2_mismatch",
+            "off_target_genes_3_mismatch", "closest_off_targets", "seed_match_genes", "searched", "triage"]
+    return summary, cols, rows
+
+
+def summarize_folds(c, batch):
+    """One table of predicted minimum-free-energy structures (ViennaRNA) for a batch. A prediction from the sequence alone, not a measured structure."""
+    jobs = [j for j in c.execute("SELECT id,name,status,yaml,result,gene FROM jobs WHERE batch=? AND engine='crispr' ORDER BY id", (batch,)).fetchall() if _spec(j).get("task") == "rna_fold"]
+    if not jobs:
+        raise ValueError("no RNA folding jobs in this batch")
+    rows, total = [], 0
+    for j in jobs:
+        s = _spec(j); total += len(s["seqs"])
+        if j["status"] != "done" or not j["result"] or not os.path.exists(j["result"]):
+            continue
+        seqs = {x["id"]: x["seq"] for x in s["seqs"]}
+        with zipfile.ZipFile(j["result"]) as z:
+            for ln in z.read("fold.tsv").decode().splitlines()[1:]:
+                i, n, e, st = ln.split("\t"); n = int(n); e = float(e)
+                rows.append({"sequence_id": i, "gene": j["gene"], "length": n, "mfe_kcal_per_mol": e, "mfe_per_nt": round(e / n, 3),
+                             "paired_fraction": round(2 * st.count("(") / n, 3), "sequence": seqs[i].replace("T", "U"), "structure": st})
+    rows.sort(key=lambda r: (r["mfe_per_nt"], r["sequence_id"]))
+    cols = ["sequence_id", "gene", "length", "mfe_kcal_per_mol", "mfe_per_nt", "paired_fraction", "sequence", "structure"]
+    return {"title": "RNA minimum-free-energy structures", "sequences": total, "done": len(rows),
+            "note": "Predicted with ViennaRNA (lowest-energy fold of the sequence alone, given temperature). This is a computer prediction of one structure; real RNA may fold "
+                    "differently in the cell, bind proteins, or switch between shapes. Treat it as a hypothesis to test, not a result."}, cols, rows
+
 # ---------------------------------------------------------------- structures
 def read_ca(blob, name):
     """CA atoms of the first protein chain: {residue number: (x, y, z, bfactor)}. Reads mmCIF or PDB text."""
@@ -383,4 +463,4 @@ def rank_compounds(c, batch):
     cols = ["rank", "compound", "label", "score_kcal_mol", "approx_heavy_atoms", "score_per_heavy_atom", "smiles", "status"]
     return summary, cols, rows
 
-ANALYZERS = {"rank_guides": rank_guides, "compare_variants": compare_variants, "check_controls": check_controls, "rank_compounds": rank_compounds}
+ANALYZERS = {"rank_guides": rank_guides, "compare_variants": compare_variants, "check_controls": check_controls, "rank_compounds": rank_compounds, "rank_oligos": rank_oligos, "summarize_folds": summarize_folds}

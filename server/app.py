@@ -131,12 +131,92 @@ def validate(text: str) -> int:
 CAS = {"SpCas9": ("NGG", 20, 3), "SaCas9": ("NNGRRT", 21, 3), "Cas12a": ("TTTV", 20, 5)}     # PAM, spacer length, PAM side
 CHROMS = [f"chr{i}" for i in range(1, 23)] + ["chrX", "chrY"]
 GENOMES = {"hg38"}
-ANALYZERS = {"rank_guides", "compare_variants", "check_controls", "rank_compounds"}
+ANALYZERS = {"rank_guides", "compare_variants", "check_controls", "rank_compounds", "rank_oligos", "summarize_folds"}
 ENGINES = ("boltz", "crispr", "vina")
 BATCH_RE = re.compile(r"[A-Za-z0-9_.-]{1,40}")
 
+ENS_RELEASE = 115                      # must match worker.py: a different release is a different dataset
+OLIGO_SOURCES = ("cdna", "ncrna")
+OLIGO_BASE = {"task", "oligos", "max_mismatches", "source", "release", "seed"}
+OLIGO_COLS = ("oligo", "transcript", "gene", "biotype", "start", "mismatches", "site")
+SEED_COLS = ("oligo", "gene", "sites", "transcripts")
+_RC = str.maketrans("ACGT", "TGCA")
+
+def validate_oligo(d) -> int:
+    """An antisense / siRNA off-target search of the human transcripts: a strict JSON spec, never code."""
+    if not isinstance(d, dict) or set(d) != OLIGO_BASE or d["source"] not in OLIGO_SOURCES or d["release"] != ENS_RELEASE or not isinstance(d["seed"], bool) or isinstance(d["release"], bool):
+        raise ValueError("oligo job: unexpected keys or values")
+    mm = d["max_mismatches"]
+    if not isinstance(mm, int) or isinstance(mm, bool) or not 0 <= mm <= 3:
+        raise ValueError("oligo job: mismatches must be 0 to 3")
+    g = d["oligos"]
+    if not isinstance(g, list) or not 1 <= len(g) <= 10:
+        raise ValueError("oligo job: 1 to 10 oligos per job")
+    seen = set()
+    for x in g:
+        if not isinstance(x, dict) or set(x) != {"id", "seq"}:
+            raise ValueError("oligo job: bad oligo entry")
+        if not re.fullmatch(r"[A-Za-z0-9_.+-]{1,40}", str(x["id"])) or x["id"] in seen:
+            raise ValueError("oligo job: bad or repeated oligo id")
+        if not re.fullmatch(r"[ACGT]{16,30}", str(x["seq"])) or len(x["seq"]) // (mm + 1) < 4:
+            raise ValueError("oligo job: each oligo must be 16 to 30 letters A, C, G, T (and long enough for the mismatches asked)")
+        seen.add(x["id"])
+    return len(g)
+
+FOLD_COLS = ("id", "length", "mfe", "structure")
+
+def validate_rnafold(d) -> int:
+    if not isinstance(d, dict) or set(d) != {"task", "seqs", "temperature", "vienna"} or d["vienna"] != 2 or isinstance(d["vienna"], bool):
+        raise ValueError("rna_fold job: unexpected keys or values")
+    t = d["temperature"]
+    if not isinstance(t, int) or isinstance(t, bool) or not 0 <= t <= 60:
+        raise ValueError("rna_fold job: temperature must be 0 to 60")
+    g = d["seqs"]
+    if not isinstance(g, list) or not 1 <= len(g) <= 10:
+        raise ValueError("rna_fold job: 1 to 10 sequences per job")
+    ids, total = set(), 0
+    for x in g:
+        if not isinstance(x, dict) or set(x) != {"id", "seq"} or not re.fullmatch(r"[A-Za-z0-9_.+-]{1,40}", str(x["id"])) or x["id"] in ids \
+                or not re.fullmatch(r"[ACGT]{8,1500}", str(x["seq"])):
+            raise ValueError("rna_fold job: each sequence is 8 to 1500 letters A, C, G, T with a plain id")
+        ids.add(x["id"]); total += len(x["seq"])
+    if total > 6000:
+        raise ValueError("rna_fold job: at most 6000 letters per job")
+    return len(g)
+
+def _balanced(st):
+    n = 0
+    for ch in st:
+        n += ch == "("; n -= ch == ")"
+        if n < 0: return False
+    return n == 0
+
+def _inspect_fold_zip(z, spec):
+    names = [i.filename for i in z.infolist()]
+    if names != ["fold.tsv"] or z.infolist()[0].file_size > 2_000_000:
+        raise ValueError("rna_fold result must be one fold.tsv")
+    lines = z.read("fold.tsv").decode("ascii", "strict").splitlines()
+    if not lines or lines[0] != "\t".join(FOLD_COLS):
+        raise ValueError("fold.tsv: bad header")
+    want = {x["id"]: len(x["seq"]) for x in spec["seqs"]}
+    seen = []
+    for ln in lines[1:]:
+        f = ln.split("\t")
+        if len(f) != 4 or f[0] not in want or f[0] in [s[0] for s in seen] or f[1] != str(want[f[0]]) or not re.fullmatch(r"-?\d{1,5}\.\d\d", f[2]) \
+                or not re.fullmatch(r"[().]+", f[3]) or len(f[3]) != want[f[0]] or not _balanced(f[3]) or float(f[2]) > 0.001:
+            raise ValueError("fold.tsv: bad row")
+        seen.append(f)
+    if len(seen) != len(want):
+        raise ValueError("fold.tsv: a sequence is missing")
+    h = int(hashlib.sha256("\n".join(sorted("|".join(r) for r in seen)).encode()).hexdigest()[:12], 16)
+    return {"n_seq": float(len(seen)), "fold_hash": float(h)}
+
 def validate_crispr(text: str) -> int:
     d = json.loads(text)
+    if isinstance(d, dict) and d.get("task") == "rna_fold":
+        return validate_rnafold(d)
+    if isinstance(d, dict) and d.get("task") == "oligo_offtarget":
+        return validate_oligo(d)
     base = {"task", "system", "guides", "max_mismatches", "genome", "chrom"}
     if not isinstance(d, dict) or set(d) not in (base, base | {"alt_pams"}):
         raise ValueError("crispr job: unexpected keys")
@@ -256,7 +336,8 @@ def insert_jobs(c, items, submitter, engine="boltz", batch=None, on_done=None):
         caps = None                      # a job that needs a newer helper says so; older helpers never claim it
         if engine == "crispr":
             validate_crispr(y); vram = 0
-            caps = "altpam" if json.loads(y).get("alt_pams") else None
+            sp = json.loads(y)
+            caps = "oligo" if sp.get("task") == "oligo_offtarget" else "rnafold" if sp.get("task") == "rna_fold" else "altpam" if sp.get("alt_pams") else None
         elif engine == "vina":
             validate_vina(y, c); vram = 0
         else:
@@ -321,7 +402,7 @@ def claim(w: Worker):
         else:
             eng = [e for e in w.engines if e in ENGINES] or ["boltz"]
             prefer = "boltz" if w.vram_gb >= 8 else ""           # auto mode: a graphics card goes to structures first; plain computers take whichever waited longest
-            caps = [x for x in w.caps if x in ("altpam",)]
+            caps = [x for x in w.caps if x in ("altpam", "oligo", "rnafold")]
             capsql = "AND (COALESCE(caps,'')='' OR caps IN (%s))" % ",".join("?" * len(caps)) if caps else "AND COALESCE(caps,'')=''"
             r = c.execute(f"""SELECT * FROM jobs WHERE status IN ('queued','running') AND min_vram<=? AND (?='' OR syndrome=?)
               AND COALESCE(engine,'boltz') IN ({",".join("?" * len(eng))}) {capsql}
@@ -338,7 +419,7 @@ def claim(w: Worker):
     return {"job": {"id": r["id"], "name": r["name"], "yaml": r["yaml"], "engine": r["engine"] or "boltz"} if r else None}
 
 KEYS = ("confidence_score", "ptm", "iptm", "complex_plddt", "affinity_pred_value", "affinity_probability_binary")
-TOL = {"affinity_pred_value": 1.0, "n_hits": 0, "hits_hash": 0, "guides_hit": 0, "n_ok": 0}
+TOL = {"affinity_pred_value": 1.0, "n_hits": 0, "hits_hash": 0, "guides_hit": 0, "n_ok": 0, "n_seed": 0, "n_seq": 0, "fold_hash": 0, "seed_sites": 0, "seed_hash": 0}
 
 def inspect_crispr_zip(path, spec):
     try:
@@ -348,8 +429,57 @@ def inspect_crispr_zip(path, spec):
     with z:                                   # always release the file (Windows cannot delete an open file)
         return _inspect_crispr_zip(z, spec)
 
+def _inspect_oligo_zip(z, spec):
+    """An oligo result is hits.tsv (and seed.tsv when asked). The server re-reads every row and checks it against the job."""
+    names = [i.filename for i in z.infolist()]
+    want = {"hits.tsv"} | ({"seed.tsv"} if spec["seed"] else set())
+    if set(names) != want or len(names) != len(want):
+        raise ValueError("oligo result must contain " + " and ".join(sorted(want)))
+    for i in z.infolist():
+        if i.file_size > 60 * 1024 * 1024:
+            raise ValueError(i.filename + " too large")
+    ids = {g["id"]: g["seq"] for g in spec["oligos"]}
+    lines = z.read("hits.tsv").decode("ascii", "strict").splitlines()
+    if not lines or lines[0] != "\t".join(OLIGO_COLS):
+        raise ValueError("hits.tsv: bad header")
+    rows = lines[1:]
+    if len(rows) > 300_000:
+        raise ValueError("too many hits: use fewer mismatches")
+    for ln in rows:
+        f = ln.split("\t")
+        if len(f) != len(OLIGO_COLS) or f[0] not in ids or not re.fullmatch(r"[A-Za-z0-9_.-]{1,40}", f[1]) or not re.fullmatch(r"[A-Za-z0-9_.@+-]{1,60}", f[2]) \
+                or not re.fullmatch(r"[A-Za-z0-9_]{1,40}", f[3]):
+            raise ValueError("hits.tsv: bad row")
+        if not (f[4].isdigit() and f[5].isdigit() and int(f[5]) <= spec["max_mismatches"]):
+            raise ValueError("hits.tsv: bad number")
+        target = ids[f[0]].translate(_RC)[::-1]
+        if not re.fullmatch("[ACGT]{%d}" % len(target), f[6]) or sum(a != b for a, b in zip(f[6], target)) != int(f[5]):
+            raise ValueError("hits.tsv: the site does not match the mismatch count")
+    out = {"n_hits": float(len(rows)), "hits_hash": float(int(hashlib.sha256("\n".join(sorted(rows)).encode()).hexdigest()[:12], 16)),
+           "guides_hit": float(len({r.split("\t")[0] for r in rows}))}
+    if spec["seed"]:
+        sl = z.read("seed.tsv").decode("ascii", "strict").splitlines()
+        if not sl or sl[0] != "\t".join(SEED_COLS):
+            raise ValueError("seed.tsv: bad header")
+        if len(sl) > 400_001:
+            raise ValueError("seed.tsv: too many rows")
+        tot = 0
+        for ln in sl[1:]:
+            f = ln.split("\t")
+            if len(f) != 4 or f[0] not in ids or not re.fullmatch(r"[A-Za-z0-9_.@+-]{1,60}", f[1]) or not (f[2].isdigit() and f[3].isdigit()) \
+                    or int(f[3]) < 1 or int(f[2]) < int(f[3]):
+                raise ValueError("seed.tsv: bad row")
+            tot += int(f[2])
+        out["n_seed"] = float(len(sl) - 1); out["seed_sites"] = float(tot)
+        out["seed_hash"] = float(int(hashlib.sha256("\n".join(sorted(sl[1:])).encode()).hexdigest()[:12], 16))
+    return out
+
 def _inspect_crispr_zip(z, spec):
     """A CRISPR result is one hits.tsv. The server re-reads it, checks every row against the job, and computes the numbers itself."""
+    if spec.get("task") == "oligo_offtarget":
+        return _inspect_oligo_zip(z, spec)
+    if spec.get("task") == "rna_fold":
+        return _inspect_fold_zip(z, spec)
     names = [i.filename for i in z.infolist()]
     if "hits.tsv" not in names or len(names) > 3 or any(n not in ("hits.tsv", "summary.json") for n in names):
         raise ValueError("crispr result must contain hits.tsv")
