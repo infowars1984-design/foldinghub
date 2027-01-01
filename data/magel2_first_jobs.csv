@@ -1,0 +1,21 @@
+job,protein_a,protein_b,total_residues,purpose,tier
+MAGEL2_MAGE_1000-1249+USP7_MATH_53-208,MAGEL2_MAGE_1000-1249,USP7_MATH_53-208,406,Wild-type MAGE-domain vs reported interactor (UniProt interaction list),1 - main
+MAGEL2_MAGE_1000-1249+USP7_1-560,MAGEL2_MAGE_1000-1249,USP7_1-560,810,Wild-type MAGE-domain vs reported interactor (UniProt interaction list),1 - main
+MAGEL2_MAGE_1000-1249+TRIM27_full,MAGEL2_MAGE_1000-1249,TRIM27_full,763,Wild-type MAGE-domain vs reported interactor (UniProt interaction list),1 - main
+MAGEL2_MAGE_1000-1249+FHL2_full,MAGEL2_MAGE_1000-1249,FHL2_full,529,Wild-type MAGE-domain vs reported interactor (UniProt interaction list),1 - main
+MAGEL2_MAGE_1000-1249+SUFU_full,MAGEL2_MAGE_1000-1249,SUFU_full,734,Wild-type MAGE-domain vs reported interactor (UniProt interaction list),1 - main
+MAGEL2_1-637+USP7_MATH_53-208,MAGEL2_1-637,USP7_MATH_53-208,793,Truncation vs same partner: does the prediction lose the contact?,2 - variant
+MAGEL2_1-637+USP7_1-560,MAGEL2_1-637,USP7_1-560,1197,Truncation vs same partner: does the prediction lose the contact?,2 - variant
+MAGEL2_1-637+TRIM27_full,MAGEL2_1-637,TRIM27_full,1150,Truncation vs same partner: does the prediction lose the contact?,2 - variant
+MAGEL2_1-637+FHL2_full,MAGEL2_1-637,FHL2_full,916,Truncation vs same partner: does the prediction lose the contact?,2 - variant
+MAGEL2_1-637+SUFU_full,MAGEL2_1-637,SUFU_full,1121,Truncation vs same partner: does the prediction lose the contact?,2 - variant
+MAGEL2_1-665+USP7_MATH_53-208,MAGEL2_1-665,USP7_MATH_53-208,821,Truncation vs same partner: does the prediction lose the contact?,2 - variant
+MAGEL2_1-665+USP7_1-560,MAGEL2_1-665,USP7_1-560,1225,Truncation vs same partner: does the prediction lose the contact?,2 - variant
+MAGEL2_1-665+TRIM27_full,MAGEL2_1-665,TRIM27_full,1178,Truncation vs same partner: does the prediction lose the contact?,2 - variant
+MAGEL2_1-665+FHL2_full,MAGEL2_1-665,FHL2_full,944,Truncation vs same partner: does the prediction lose the contact?,2 - variant
+MAGEL2_1-665+SUFU_full,MAGEL2_1-665,SUFU_full,1149,Truncation vs same partner: does the prediction lose the contact?,2 - variant
+MAGEL2_1-1019+USP7_MATH_53-208,MAGEL2_1-1019,USP7_MATH_53-208,1175,Truncation vs same partner: does the prediction lose the contact?,2 - variant
+MAGEL2_1-1019+USP7_1-560,MAGEL2_1-1019,USP7_1-560,1579,Truncation vs same partner: does the prediction lose the contact?,2 - variant
+MAGEL2_1-1019+TRIM27_full,MAGEL2_1-1019,TRIM27_full,1532,Truncation vs same partner: does the prediction lose the contact?,2 - variant
+MAGEL2_1-1019+FHL2_full,MAGEL2_1-1019,FHL2_full,1298,Truncation vs same partner: does the prediction lose the contact?,2 - variant
+MAGEL2_1-1019+SUFU_full,MAGEL2_1-1019,SUFU_full,1503,Truncation vs same partner: does the prediction lose the contact?,2 - variant
