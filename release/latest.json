@@ -1,9 +1,9 @@
 {
- "version": "1.1.9",
- "notes": "Adds a log file and network check to the helper",
+ "version": "1.1.8",
+ "notes": "Adds Start page, Top 100 and Restart buttons (1.1.9 withdrawn while a false virus warning is checked)",
  "windows": {
   "file": "FoldingHubHelper.exe",
-  "sha256": "11a4f01e9a7450fb564de93bff30d69a6393474e680831096a9d601a9312215b",
-  "size": 13222571
+  "sha256": "54f044dd412507113984f47a788350b4667b19bddde022c45384291df3d4c59b",
+  "size": 13222454
  }
 }
