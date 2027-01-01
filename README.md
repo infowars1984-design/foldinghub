@@ -4,6 +4,9 @@ Self-hosted job tracker for volunteer protein-structure predictions (Boltz-2), C
 
 Live site: https://foldinghub.org. Software MIT, data CC BY 4.0. Open to volunteers: download the helper and donate spare computer time to rare-syndrome research (Prader-Willi, Schaaf-Yang/MAGEL2 and more).
 
+## How to cite
+Eriksen, D. *Folding Hub: volunteer computing for rare-syndrome research*, version 1.1.9 (2027). https://foldinghub.org. Citation details are in `CITATION.cff`; tagged releases are archived on Zenodo, which gives each release its own DOI. All results are computer predictions, not laboratory results.
+
 ## Run the server (on your NAS-side PC)
 ```
 cd server

@@ -1,0 +1,25 @@
+cff-version: 1.2.0
+message: "If you use Folding Hub or its data, please cite it as below."
+title: "Folding Hub: volunteer computing for rare-syndrome research"
+type: software
+version: "1.1.9"
+date-released: "2027-01-01"
+license: MIT
+url: "https://foldinghub.org"
+repository-code: "https://github.com/infowars1984-design/foldinghub"
+authors:
+  - family-names: Eriksen
+    given-names: David
+abstract: >-
+  Open-source volunteer-computing platform for rare genetic conditions. Volunteers donate spare
+  computer time to run protein-structure prediction, CRISPR guide off-target search, antisense
+  oligo screening, RNA folding and drug docking on public sequences. Every job is run twice on
+  different computers and the results are compared. Predictions are computational only and have
+  not been validated in the laboratory. Built with an AI coding assistant.
+keywords:
+  - rare disease
+  - Prader-Willi syndrome
+  - MAGEL2
+  - volunteer computing
+  - CRISPR off-target
+  - open source

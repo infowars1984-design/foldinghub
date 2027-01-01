@@ -1,0 +1,11 @@
+{
+  "title": "Folding Hub: volunteer computing for rare-syndrome research",
+  "upload_type": "software",
+  "description": "Open-source volunteer-computing platform for rare genetic conditions (started for Prader-Willi and Schaaf-Yang syndromes). Volunteers donate spare computer time to run protein-structure prediction, CRISPR guide off-target search, antisense oligo screening, RNA folding and drug docking on public sequences only. Every job is run twice on different computers and the results are compared. All results are computational predictions and have not been validated in the laboratory. Software licence MIT; data published by the project under CC BY 4.0. Built with an AI coding assistant. Live site: https://foldinghub.org",
+  "creators": [{"name": "Eriksen, David"}],
+  "license": "mit",
+  "keywords": ["rare disease", "Prader-Willi syndrome", "MAGEL2", "volunteer computing", "CRISPR off-target", "open source"],
+  "related_identifiers": [
+    {"relation": "isSupplementTo", "identifier": "https://foldinghub.org", "resource_type": "other", "scheme": "url"}
+  ]
+}
