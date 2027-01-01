@@ -1,1 +1,1 @@
-{"version":"1.1.1","notes":"","windows":{"file":"FoldingHubHelper.exe","sha256":"d7755bb3908bb37087439d77851bab6e9d7fe6d8133b1aadf99075fb9aa6ebb3","size":13214789}}
+{"version":"1.1.2","notes":"Fixes the restart step of the update button","windows":{"file":"FoldingHubHelper.exe","sha256":"bc9fa1f56c624cd4bdd5405d1402622529d0aa1edc8c9f6ab3df3e8e71bc1c1a","size":13215362}}

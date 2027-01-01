@@ -8,7 +8,7 @@ DOCK_PACKAGES = ["rdkit", "meeko", "gemmi", "scipy"]      # drug docking; AutoDo
 UV_BASE = "https://github.com/astral-sh/uv/releases/latest/download/"
 UV_FILES = {("Windows", "AMD64"): "uv-x86_64-pc-windows-msvc.zip", ("Linux", "x86_64"): "uv-x86_64-unknown-linux-gnu.tar.gz",
             ("Linux", "aarch64"): "uv-aarch64-unknown-linux-gnu.tar.gz"}
-APP_VERSION = "1.1.1"
+APP_VERSION = "1.1.2"
 UA = f"FoldingHubHelper/{APP_VERSION} (+https://foldinghub.org)"     # Cloudflare's Browser Integrity Check blocks the stock Python agent
 urllib.request.install_opener(urllib.request.build_opener())
 urllib.request._opener.addheaders = [("User-Agent", UA)]
@@ -361,15 +361,35 @@ def apply_update(new_file, log, target=None, pid=None, popen=None):
             probe.write_text("x"); probe.unlink()
             bat = pathlib.Path(tempfile.gettempdir()) / "foldinghub-update.bat"
             pid = pid or os.getpid()
+            tmpdir = pathlib.Path(tempfile.gettempdir())
+            logf = tmpdir / "foldinghub-update.log"
             bat.write_text("\r\n".join([
                 "@echo off",
+                f'echo %date% %time% waiting for pid {pid} > "{logf}"',
+                "set N=0",
                 ":wait",
                 f'tasklist /FI "PID eq {pid}" 2>nul | find "{pid}" >nul',
-                "if not errorlevel 1 (timeout /t 1 >nul & goto wait)",
-                f'move /y "{new_file}" "{target}" >nul',
+                "if not errorlevel 1 (ping -n 2 127.0.0.1 >nul & goto wait)",
+                ":move",
+                f'move /y "{new_file}" "{target}" >nul 2>>"{logf}"',
+                "if not errorlevel 1 goto done",
+                "set /a N+=1",
+                "if %N% GEQ 30 goto fail",
+                "ping -n 2 127.0.0.1 >nul",
+                "goto move",
+                ":done",
+                f'echo %date% %time% swapped >> "{logf}"',
                 f'start "" "{target}"',
-                '(goto) 2>nul & del "%~f0"', ""]))
-            (popen or subprocess.Popen)(["cmd", "/c", str(bat)], creationflags=NOWIN | getattr(subprocess, "DETACHED_PROCESS", 0), close_fds=True)
+                '(goto) 2>nul & del "%~f0"',
+                ":fail",
+                f'echo %date% %time% could not replace the program >> "{logf}"',
+                ""]))
+            run = popen or subprocess.Popen
+            flags = NOWIN | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+            try:
+                run(["cmd", "/c", str(bat)], creationflags=flags | 0x01000000, close_fds=True)  # 0x01000000 = break away from the parent's job
+            except OSError:
+                run(["cmd", "/c", str(bat)], creationflags=flags, close_fds=True)
             log("The update will be installed as soon as this window closes, and the app will open again.")
             return "restart"
         except Exception as e:
