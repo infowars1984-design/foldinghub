@@ -1,9 +1,1 @@
-{
- "version": "1.1.0",
- "notes": "",
- "windows": {
-  "file": "FoldingHubHelper.exe",
-  "sha256": "32c8abe670b52001f5981696bce46be0d56efd1b5a3cb26a626ba8b4e37745c8",
-  "size": 13215796
- }
-}
+{"version":"1.1.1","notes":"","windows":{"file":"FoldingHubHelper.exe","sha256":"d7755bb3908bb37087439d77851bab6e9d7fe6d8133b1aadf99075fb9aa6ebb3","size":13214789}}
