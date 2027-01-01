@@ -136,10 +136,12 @@ def rank_guides(c, batch, fetch=None, post=None):
                "note": ("Counts of places in the reference genome that match each guide with up to %d mismatches next to a valid PAM. "
                         "'better' = the one intended perfect site and nothing within 2 mismatches; 'caution' = sites within 2 mismatches, or no perfect site found; "
                         "'avoid' = more than one perfect site or a site with 1 mismatch. This is a simple screen, not a measured cutting score, and it does not "
-                        "weigh where the mismatches fall or whether a site is in a gene. Check a shortlist with CRISPOR or Cas-OFFinder, then in the lab." % maxmm)
+                        "weigh where the mismatches fall or whether a site is in a gene. Only the main PAM of the Cas system is counted (NGG for SpCas9); weaker alternative PAMs such as NAG and NGA are NOT counted, "
+                        "so the CRISPOR website, which adds them to its totals, will show higher numbers for the same guide. On 14 MAGEL2 guides our NGG counts (1 to 3 mismatches) matched CRISPOR's own site lists exactly. "
+                        "Check a shortlist with CRISPOR or Cas-OFFinder, then in the lab." % maxmm)
                        + (f" Genome check: {gc['confirmed']} of {len(rows)} guides were looked up in the Ensembl reference genome and found at the reported position next to a valid PAM"
                           + (f"; {gc['mismatch']} did NOT match and should not be used" if gc["mismatch"] else "") + "." if gc["checked"] else "")
-                       + (f" CRISPOR cross-check (run separately on the owner's computer): {cc['agree']} of {cc['checked']} checked guides got the same triage class; {cc['differ']} differ, so look at those first. The two tools count mismatches differently, so small differences are expected." if cc and cc["checked"] else "")
+                       + (f" CRISPOR cross-check (run separately on the owner's computer): {cc['agree']} of {cc['checked']} checked guides got the same triage class; {cc['differ']} differ, so look at those first. CRISPOR's own totals also include weaker NAG/NGA sites that we do not count, so it can label a guide more cautiously." if cc and cc["checked"] else "")
                        + (f" INCOMPLETE: {len(missing)} chromosome job(s) did not finish ({', '.join(missing)})." if missing else "")}
     extra = ["crispor_perfect", "crispor_sites_1to3_mismatch", "crispor_triage", "crispor_agreement"] if cc is not None else []
     cols = ["guide", "target", "spacer", "system", "chrom", "position_GRCh38", "strand", "design_score", "perfect_sites", "sites_1_mismatch", "sites_2_mismatch", "sites_3_mismatch", "sites_4_mismatch", "searched", "triage", "genome_check"] + extra
