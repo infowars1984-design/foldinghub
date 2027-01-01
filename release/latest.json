@@ -1,9 +1,9 @@
 {
- "version": "1.1.3",
- "notes": "Adds antisense/siRNA screening and RNA folding support",
+ "version": "1.1.4",
+ "notes": "Fixes the automatic restart after an update",
  "windows": {
   "file": "FoldingHubHelper.exe",
-  "sha256": "a86b67bdd6ac924fa57b8eeeaae3e44780bff4b7de719c51f6d7656b7c525477",
-  "size": 13217579
+  "sha256": "d90a2b55b5a8b39a9482a0bd3dad1dc6c78205c4f20450fbbffa4147483941ca",
+  "size": 13217940
  }
 }

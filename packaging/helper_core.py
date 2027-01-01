@@ -8,7 +8,7 @@ DOCK_PACKAGES = ["rdkit", "meeko", "gemmi", "scipy"]      # drug docking; AutoDo
 UV_BASE = "https://github.com/astral-sh/uv/releases/latest/download/"
 UV_FILES = {("Windows", "AMD64"): "uv-x86_64-pc-windows-msvc.zip", ("Linux", "x86_64"): "uv-x86_64-unknown-linux-gnu.tar.gz",
             ("Linux", "aarch64"): "uv-aarch64-unknown-linux-gnu.tar.gz"}
-APP_VERSION = "1.1.3"
+APP_VERSION = "1.1.4"
 UA = f"FoldingHubHelper/{APP_VERSION} (+https://foldinghub.org)"     # Cloudflare's Browser Integrity Check blocks the stock Python agent
 urllib.request.install_opener(urllib.request.build_opener())
 urllib.request._opener.addheaders = [("User-Agent", UA)]
@@ -379,6 +379,8 @@ def apply_update(new_file, log, target=None, pid=None, popen=None):
                 "goto move",
                 ":done",
                 f'echo %date% %time% swapped >> "{logf}"',
+                "set PYINSTALLER_RESET_ENVIRONMENT=1",      # the new copy must not reuse this copy's unpacked files (they are gone once it exits)
+                "set _MEIPASS2=",
                 f'start "" "{target}"',
                 '(goto) 2>nul & del "%~f0"',
                 ":fail",
