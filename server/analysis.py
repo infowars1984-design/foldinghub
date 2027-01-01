@@ -79,7 +79,7 @@ def add_genome_check(rows, fetch=None, limit=MAX_CHECKED):
             "confirmed": sum(r["genome_check"].startswith("confirmed") for r in rows),
             "mismatch": sum(r["genome_check"].startswith("MISMATCH") for r in rows)}
 
-def rank_guides(c, batch, fetch=None):
+def rank_guides(c, batch, fetch=None, post=None):
     jobs = c.execute("SELECT id,name,status,yaml,result,syndrome FROM jobs WHERE batch=? AND engine='crispr' ORDER BY id", (batch,)).fetchall()
     if not jobs:
         raise ValueError("no CRISPR jobs in this batch")
@@ -119,10 +119,19 @@ def rank_guides(c, batch, fetch=None):
     for r in rows:
         r.update(ann.get(r["guide"], {"target": "", "chrom": "", "position_GRCh38": "", "strand": "", "design_score": ""}))
     gc = add_genome_check(rows, fetch)
+    import checker_link
+    cc = None
+    if checker_link.configured():
+        def _ctx(r):
+            try:
+                p = int(r["position_GRCh38"]); return (fetch or _ensembl_seq)(r["chrom"], max(p - 40, 1), p + 62)
+            except Exception:
+                return None
+        cc = checker_link.add_crispor_check(rows, _ctx, post)
     missing = sorted(chroms - done)
     maxmm = max(g["maxmm"] for g in guides.values())
     summary = {"title": "CRISPR guide specificity", "guides": len(rows), "chromosomes_searched": len(done), "chromosomes_total": len(chroms),
-               "missing": missing, "max_mismatches_searched": maxmm, "genome_position_check": gc,
+               "missing": missing, "max_mismatches_searched": maxmm, "genome_position_check": gc, **({"crispor_check": cc} if cc else {}),
                "better": sum(r["triage"].startswith("better") for r in rows),
                "note": ("Counts of places in the reference genome that match each guide with up to %d mismatches next to a valid PAM. "
                         "'better' = the one intended perfect site and nothing within 2 mismatches; 'caution' = sites within 2 mismatches, or no perfect site found; "
@@ -130,8 +139,10 @@ def rank_guides(c, batch, fetch=None):
                         "weigh where the mismatches fall or whether a site is in a gene. Check a shortlist with CRISPOR or Cas-OFFinder, then in the lab." % maxmm)
                        + (f" Genome check: {gc['confirmed']} of {len(rows)} guides were looked up in the Ensembl reference genome and found at the reported position next to a valid PAM"
                           + (f"; {gc['mismatch']} did NOT match and should not be used" if gc["mismatch"] else "") + "." if gc["checked"] else "")
+                       + (f" CRISPOR cross-check (run separately on the owner's computer): {cc['agree']} of {cc['checked']} checked guides got the same triage class; {cc['differ']} differ, so look at those first. The two tools count mismatches differently, so small differences are expected." if cc and cc["checked"] else "")
                        + (f" INCOMPLETE: {len(missing)} chromosome job(s) did not finish ({', '.join(missing)})." if missing else "")}
-    cols = ["guide", "target", "spacer", "system", "chrom", "position_GRCh38", "strand", "design_score", "perfect_sites", "sites_1_mismatch", "sites_2_mismatch", "sites_3_mismatch", "sites_4_mismatch", "searched", "triage", "genome_check"]
+    extra = ["crispor_perfect", "crispor_sites_1to3_mismatch", "crispor_triage", "crispor_agreement"] if cc is not None else []
+    cols = ["guide", "target", "spacer", "system", "chrom", "position_GRCh38", "strand", "design_score", "perfect_sites", "sites_1_mismatch", "sites_2_mismatch", "sites_3_mismatch", "sites_4_mismatch", "searched", "triage", "genome_check"] + extra
     return summary, cols, rows
 
 # ---------------------------------------------------------------- structures
