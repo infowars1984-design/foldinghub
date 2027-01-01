@@ -87,21 +87,27 @@ def rank_guides(c, batch, fetch=None, post=None):
     for j in jobs:
         s = _spec(j); chroms.add(s["chrom"])
         for g in s["guides"]:
-            guides.setdefault(g["id"], {"spacer": g["spacer"], "system": s["system"], "maxmm": s["max_mismatches"], "chroms": set(), "cnt": [0] * 5})
+            guides.setdefault(g["id"], {"spacer": g["spacer"], "system": s["system"], "maxmm": s["max_mismatches"], "chroms": set(), "cnt": [0] * 5, "alt": [0] * 5, "altjobs": 0, "jobs": 0})
     for j in jobs:
         if j["status"] != "done" or not j["result"] or not os.path.exists(j["result"]):
             continue
         s = _spec(j)
+        for g in s["guides"]:
+            guides[g["id"]]["jobs"] += 1
+            guides[g["id"]]["altjobs"] += bool(s.get("alt_pams"))
         with zipfile.ZipFile(j["result"]) as z:
             for ln in z.read("hits.tsv").decode().splitlines()[1:]:
                 f = ln.split("\t")
-                guides[f[0]]["cnt"][int(f[4])] += 1
+                main = CAS_MAIN.get(s["system"])
+                is_alt = bool(s.get("alt_pams")) and main is not None and f[6][1:] != main[1:]
+                guides[f[0]]["alt" if is_alt else "cnt"][int(f[4])] += 1
         done.add(s["chrom"])
         for g in s["guides"]:
             guides[g["id"]]["chroms"].add(s["chrom"])
     rows = []
     for gid, g in guides.items():
-        rows.append(guide_row(gid, g["spacer"], g["system"], g["cnt"], len(g["chroms"]) == len(chroms), f"{len(g['chroms'])} of {len(chroms)} chromosomes"))
+        rows.append(guide_row(gid, g["spacer"], g["system"], g["cnt"], len(g["chroms"]) == len(chroms), f"{len(g['chroms'])} of {len(chroms)} chromosomes",
+                              g["alt"] if g["jobs"] and g["altjobs"] == g["jobs"] else None))
     rows.sort(key=lambda r: r["_k"])
     for r in rows: del r["_k"]
     ann = {}
@@ -130,21 +136,25 @@ def rank_guides(c, batch, fetch=None, post=None):
         cc = checker_link.add_crispor_check(rows, _ctx, post)
     missing = sorted(chroms - done)
     maxmm = max(g["maxmm"] for g in guides.values())
+    alt_all = bool(rows) and all(r["alt_pam_sites_1_mismatch"] != "" for r in rows)
     summary = {"title": "CRISPR guide specificity", "guides": len(rows), "chromosomes_searched": len(done), "chromosomes_total": len(chroms),
                "missing": missing, "max_mismatches_searched": maxmm, "genome_position_check": gc, **({"crispor_check": cc} if cc else {}),
                "better": sum(r["triage"].startswith("better") for r in rows),
                "note": ("Counts of places in the reference genome that match each guide with up to %d mismatches next to a valid PAM. "
                         "'better' = the one intended perfect site and nothing within 2 mismatches; 'caution' = sites within 2 mismatches, or no perfect site found; "
                         "'avoid' = more than one perfect site or a site with 1 mismatch. This is a simple screen, not a measured cutting score, and it does not "
-                        "weigh where the mismatches fall or whether a site is in a gene. Only the main PAM of the Cas system is counted (NGG for SpCas9); weaker alternative PAMs such as NAG and NGA are NOT counted, "
-                        "so the CRISPOR website, which adds them to its totals, will show higher numbers for the same guide. On 14 MAGEL2 guides our NGG counts (1 to 3 mismatches) matched CRISPOR's own site lists exactly. "
-                        "Check a shortlist with CRISPOR or Cas-OFFinder, then in the lab." % maxmm)
+                        "weigh where the mismatches fall or whether a site is in a gene. " % maxmm
+                        + (("Weaker alternative PAMs (NAG and NGA) were also searched. They are counted in the alt_pam_* columns, apart from the main-PAM counts, "
+                            "and a guide that would be 'better' but has such a site within 2 mismatches is shown as 'caution'. " if alt_all else
+                            "Only the main PAM of the Cas system is counted (NGG for SpCas9); weaker alternative PAMs such as NAG and NGA were NOT searched in this batch, "
+                            "so the CRISPOR website, which adds them to its totals, will show higher numbers for the same guide. ")
+                           + "On 14 MAGEL2 guides our NGG counts (1 to 3 mismatches) matched CRISPOR's own site lists exactly. Check a shortlist with CRISPOR or Cas-OFFinder, then in the lab."))
                        + (f" Genome check: {gc['confirmed']} of {len(rows)} guides were looked up in the Ensembl reference genome and found at the reported position next to a valid PAM"
                           + (f"; {gc['mismatch']} did NOT match and should not be used" if gc["mismatch"] else "") + "." if gc["checked"] else "")
                        + (f" CRISPOR cross-check (run separately on the owner's computer): {cc['agree']} of {cc['checked']} checked guides got the same triage class; {cc['differ']} differ, so look at those first. CRISPOR's own totals also include weaker NAG/NGA sites that we do not count, so it can label a guide more cautiously." if cc and cc["checked"] else "")
                        + (f" INCOMPLETE: {len(missing)} chromosome job(s) did not finish ({', '.join(missing)})." if missing else "")}
     extra = ["crispor_perfect", "crispor_sites_1to3_mismatch", "crispor_triage", "crispor_agreement"] if cc is not None else []
-    cols = ["guide", "target", "spacer", "system", "chrom", "position_GRCh38", "strand", "design_score", "perfect_sites", "sites_1_mismatch", "sites_2_mismatch", "sites_3_mismatch", "sites_4_mismatch", "searched", "triage", "genome_check"] + extra
+    cols = ["guide", "target", "spacer", "system", "chrom", "position_GRCh38", "strand", "design_score", "perfect_sites", "sites_1_mismatch", "sites_2_mismatch", "sites_3_mismatch", "sites_4_mismatch", "alt_pam_sites_1_mismatch", "alt_pam_sites_2_mismatch", "alt_pam_sites_3_mismatch", "searched", "triage", "genome_check"] + extra
     return summary, cols, rows
 
 # ---------------------------------------------------------------- structures
@@ -265,13 +275,19 @@ def compare_variants(c, batch):
                 for j in jobs if j is not ref]
     return variant_table(ref["name"], ref_ca, noise, variants, json.loads(ref["metrics"] or "{}"))
 
-def guide_row(gid, spacer, system, cnt, complete, searched):
+CAS_MAIN = {"SpCas9": "NGG"}          # systems where weaker alternative PAMs (NAG, NGA) can also be searched
+
+def guide_row(gid, spacer, system, cnt, complete, searched, alt=None):
     m0, m1, m2, m3, m4 = cnt
     if m0 > 1 or m1 > 0: tri, rk = "avoid", 2
     elif m2 > 0 or m0 == 0: tri, rk = "caution", 1
     else: tri, rk = "better", 0
+    if alt is not None and rk == 0 and (alt[0] + alt[1] + alt[2]) > 0:
+        tri, rk = "caution", 1                                    # weak NAG/NGA sites within 2 mismatches: worth a look, never 'avoid' on their own
     if not complete: tri += " (incomplete)"
-    return {"guide": gid, "spacer": spacer, "system": system, "perfect_sites": m0, "sites_1_mismatch": m1, "sites_2_mismatch": m2,
+    extra = ({"alt_pam_sites_1_mismatch": alt[1], "alt_pam_sites_2_mismatch": alt[2], "alt_pam_sites_3_mismatch": alt[3]} if alt is not None
+             else {"alt_pam_sites_1_mismatch": "", "alt_pam_sites_2_mismatch": "", "alt_pam_sites_3_mismatch": ""})
+    return {**extra, "guide": gid, "spacer": spacer, "system": system, "perfect_sites": m0, "sites_1_mismatch": m1, "sites_2_mismatch": m2,
             "sites_3_mismatch": m3, "sites_4_mismatch": m4, "searched": searched, "triage": tri, "_k": (rk, m2, m3, m4, gid)}
 
 # ---------------------------------------------------------------- controls

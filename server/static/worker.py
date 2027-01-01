@@ -95,8 +95,11 @@ def check_crispr(text):
     """Refuse anything but a plain off-target spec, even if the server were compromised."""
     import re
     d = json.loads(text)
-    if not isinstance(d, dict) or set(d) != {"task", "system", "guides", "max_mismatches", "genome", "chrom"}:
+    base = {"task", "system", "guides", "max_mismatches", "genome", "chrom"}
+    if not isinstance(d, dict) or set(d) not in (base, base | {"alt_pams"}):
         raise ValueError("crispr job rejected: unexpected content")
+    if "alt_pams" in d and (d["alt_pams"] is not True or d["system"] != "SpCas9"):
+        raise ValueError("crispr job rejected")
     if d["task"] != "offtarget" or d["system"] not in CAS or d["genome"] not in GENOME_URL or d["chrom"] not in CHROMS:
         raise ValueError("crispr job rejected")
     if not isinstance(d["max_mismatches"], int) or isinstance(d["max_mismatches"], bool) or not 0 <= d["max_mismatches"] <= 4:
@@ -148,11 +151,14 @@ def scan_codes(codes, spec, chrom):
     P, W, n, maxmm = len(pam), L + len(pam), len(codes), spec["max_mismatches"]
     letters = np.array(list("ACGTN"))
     comp = np.array([3, 2, 1, 0, 4], np.uint8)
-    pamok = []
-    for p in pam:
-        t = np.zeros(5, bool)
-        for ch in IUPAC[p]: t["ACGT".index(ch)] = True
-        pamok.append(t)
+    pamsets = []                                              # the main PAM, plus the weaker NAG and NGA when the job asks for them (they never overlap)
+    for pat in [pam] + (["NAG", "NGA"] if spec.get("alt_pams") else []):
+        pk = []
+        for p in pat:
+            t = np.zeros(5, bool)
+            for ch in IUPAC[p]: t["ACGT".index(ch)] = True
+            pk.append(t)
+        pamsets.append(pk)
     guides = [(g["id"], np.frombuffer(g["spacer"].encode(), np.uint8)) for g in spec["guides"]]
     lut = np.zeros(256, np.uint8)
     for i, ch in enumerate("ACGT"): lut[ord(ch)] = i
@@ -163,9 +169,12 @@ def scan_codes(codes, spec, chrom):
         a, pa = (0, L) if side == 3 else (P, 0)             # where the spacer and the PAM sit inside a window
         for s0 in range(0, max(n - W + 1, 0), CH):
             s1 = min(s0 + CH, n - W + 1)
-            valid = np.ones(s1 - s0, bool)
-            for k, t in enumerate(pamok):
-                valid &= t[g[s0 + pa + k: s1 + pa + k]]
+            valid = np.zeros(s1 - s0, bool)
+            for pk in pamsets:
+                ok = np.ones(s1 - s0, bool)
+                for k, t in enumerate(pk):
+                    ok &= t[g[s0 + pa + k: s1 + pa + k]]
+                valid |= ok
             cand = np.flatnonzero(valid) + s0
             if not len(cand): continue
             win = g[cand[:, None] + np.arange(W)[None, :]]
@@ -521,7 +530,7 @@ def main():
             if not in_hours(a.hours) or not now:
                 time.sleep(120); continue
             r = requests.post(f"{a.server}/api/claim", timeout=30,
-                              json={"worker": wid, "vram_gb": h["vram_gb"], "syndrome": a.syndrome, "engines": now})
+                              json={"worker": wid, "vram_gb": h["vram_gb"], "syndrome": a.syndrome, "engines": now, "caps": ["altpam"]})
             job = r.json().get("job")
             if not job:
                 time.sleep(60); continue

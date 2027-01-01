@@ -43,7 +43,7 @@ _c.execute("""CREATE TABLE IF NOT EXISTS jobs(
 for col in ("need INTEGER DEFAULT 2", "result TEXT", "submitter TEXT"):
     try: _c.execute(f"ALTER TABLE jobs ADD COLUMN {col}")
     except sqlite3.OperationalError: pass
-for col in ("engine TEXT DEFAULT 'boltz'", "batch TEXT", "on_done TEXT", "quality TEXT", "spread REAL", "expected TEXT", "control TEXT"):
+for col in ("engine TEXT DEFAULT 'boltz'", "batch TEXT", "on_done TEXT", "quality TEXT", "spread REAL", "expected TEXT", "control TEXT", "caps TEXT"):
     try: _c.execute(f"ALTER TABLE jobs ADD COLUMN {col}")
     except sqlite3.OperationalError: pass
 _c.execute("UPDATE jobs SET quality=CASE WHEN need>? THEN 'verified-after-tiebreak' ELSE 'verified' END WHERE status='done' AND quality IS NULL", (REPLICAS,))
@@ -137,8 +137,11 @@ BATCH_RE = re.compile(r"[A-Za-z0-9_.-]{1,40}")
 
 def validate_crispr(text: str) -> int:
     d = json.loads(text)
-    if not isinstance(d, dict) or set(d) != {"task", "system", "guides", "max_mismatches", "genome", "chrom"}:
+    base = {"task", "system", "guides", "max_mismatches", "genome", "chrom"}
+    if not isinstance(d, dict) or set(d) not in (base, base | {"alt_pams"}):
         raise ValueError("crispr job: unexpected keys")
+    if "alt_pams" in d and (d["alt_pams"] is not True or d["system"] != "SpCas9"):
+        raise ValueError("crispr job: alt_pams must be true and is only for SpCas9")
     if d["task"] != "offtarget" or d["system"] not in CAS or d["genome"] not in GENOMES or d["chrom"] not in CHROMS:
         raise ValueError("crispr job: unknown task, system, genome or chromosome")
     if not isinstance(d["max_mismatches"], int) or isinstance(d["max_mismatches"], bool) or not 0 <= d["max_mismatches"] <= 4:
@@ -250,16 +253,18 @@ def find_site(site, het, res):
 
 def insert_jobs(c, items, submitter, engine="boltz", batch=None, on_done=None):
     for name, syndrome, gene, kind, y, prio in items:
+        caps = None                      # a job that needs a newer helper says so; older helpers never claim it
         if engine == "crispr":
             validate_crispr(y); vram = 0
+            caps = "altpam" if json.loads(y).get("alt_pams") else None
         elif engine == "vina":
             validate_vina(y, c); vram = 0
         else:
             res = validate(y); vram = 8 if res <= 500 else 16 if res <= 1000 else 24
         if on_done and (on_done not in ANALYZERS or not batch or not BATCH_RE.fullmatch(batch)):
             raise ValueError("bad batch or analysis name")
-        c.execute("INSERT INTO jobs(name,syndrome,gene,kind,yaml,min_vram,priority,created,need,submitter,engine,batch,on_done) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                  (name[:80], syndrome[:80], gene[:40], kind, y, vram, prio, time.time(), REPLICAS, submitter, engine, batch or None, on_done or None))
+        c.execute("INSERT INTO jobs(name,syndrome,gene,kind,yaml,min_vram,priority,created,need,submitter,engine,batch,on_done,caps) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                  (name[:80], syndrome[:80], gene[:40], kind, y, vram, prio, time.time(), REPLICAS, submitter, engine, batch or None, on_done or None, caps))
 
 class JobIn(BaseModel):
     name: str
@@ -292,6 +297,7 @@ class Worker(BaseModel):
     vram_gb: int = 0
     syndrome: str = ""
     engines: List[str] = ["boltz"]          # what this computer is willing and able to run: any of boltz, crispr, vina (auto = all it can)
+    caps: List[str] = []                    # newer abilities of this helper, for example "altpam"; an older helper sends none and is never given such jobs
 
 def check_worker(w):
     if not re.fullmatch(r"[A-Za-z0-9_-]{6,40}", w):
@@ -315,12 +321,14 @@ def claim(w: Worker):
         else:
             eng = [e for e in w.engines if e in ENGINES] or ["boltz"]
             prefer = "boltz" if w.vram_gb >= 8 else ""           # auto mode: a graphics card goes to structures first; plain computers take whichever waited longest
+            caps = [x for x in w.caps if x in ("altpam",)]
+            capsql = "AND (COALESCE(caps,'')='' OR caps IN (%s))" % ",".join("?" * len(caps)) if caps else "AND COALESCE(caps,'')=''"
             r = c.execute(f"""SELECT * FROM jobs WHERE status IN ('queued','running') AND min_vram<=? AND (?='' OR syndrome=?)
-              AND COALESCE(engine,'boltz') IN ({",".join("?" * len(eng))})
+              AND COALESCE(engine,'boltz') IN ({",".join("?" * len(eng))}) {capsql}
               AND (SELECT COUNT(*) FROM runs WHERE job_id=jobs.id AND status IN ('running','done'))<need
               AND NOT EXISTS (SELECT 1 FROM runs WHERE job_id=jobs.id AND worker=? AND status IN ('running','done'))
               ORDER BY priority DESC, CASE WHEN COALESCE(engine,'boltz')=? THEN 0 ELSE 1 END, id LIMIT 1""",
-                          (w.vram_gb, w.syndrome, w.syndrome, *eng, w.worker, prefer)).fetchone()
+                          (w.vram_gb, w.syndrome, w.syndrome, *eng, *caps, w.worker, prefer)).fetchone()
             if r:
                 c.execute("INSERT INTO runs(job_id,worker,claimed,status) VALUES(?,?,?,'running')", (r["id"], w.worker, time.time()))
                 c.execute("UPDATE jobs SET status='running' WHERE id=?", (r["id"],))
@@ -364,6 +372,8 @@ def _inspect_crispr_zip(z, spec):
             raise ValueError("hits.tsv: bad number")
         if not re.fullmatch("[ACGT]{%d}" % len(ids[f[0]]), f[5]) or not re.fullmatch("[ACGT]{%d}" % plen, f[6]):
             raise ValueError("hits.tsv: bad sequence")
+        if spec.get("alt_pams") and f[6][1:] not in ("GG", "AG", "GA"):
+            raise ValueError("hits.tsv: PAM is not NGG, NAG or NGA")
         if sum(a != b for a, b in zip(f[5], ids[f[0]])) != int(f[4]):
             raise ValueError("hits.tsv: mismatch count does not match the sequence")
     digest = hashlib.sha256("\n".join(sorted(rows)).encode()).hexdigest()
@@ -776,6 +786,7 @@ class CrisprSubmit(BaseModel):
     system: str = "SpCas9"
     guides: str                      # lines of "name,SPACER" or just SPACER
     max_mismatches: int = 3
+    alt_pams: bool = False       # also count the weaker NAG and NGA sites (SpCas9 only; needs an updated helper)
     chromosomes: str = "all"         # "all" or a comma list such as chr15,chr1
     dry_run: bool = False
 
@@ -790,6 +801,8 @@ def submit_crispr(s: CrisprSubmit, x_researcher_key: Optional[str] = Header(None
         raise HTTPException(400, "choose a condition from the list")
     if s.system not in CAS:
         raise HTTPException(400, "unknown Cas system")
+    if s.alt_pams and s.system != "SpCas9":
+        raise HTTPException(400, "alt_pams is only for SpCas9")
     if not 0 <= s.max_mismatches <= 4:
         raise HTTPException(400, "mismatches must be 0 to 4")
     gl, seen = [], set()
@@ -818,7 +831,7 @@ def submit_crispr(s: CrisprSubmit, x_researcher_key: Optional[str] = Header(None
         raise HTTPException(429, "too many open jobs for this key")
     batch = "crispr-" + time.strftime("%Y%m%d-%H%M%S", time.gmtime()) + "-" + secrets.token_hex(2)
     items = [(f"off-target {ch} part {n}", s.syndrome, s.gene, "offtarget",
-              json.dumps({"task": "offtarget", "system": s.system, "guides": grp, "max_mismatches": s.max_mismatches, "genome": "hg38", "chrom": ch}, separators=(",", ":")), 0)
+              json.dumps({"task": "offtarget", "system": s.system, "guides": grp, "max_mismatches": s.max_mismatches, "genome": "hg38", "chrom": ch, **({"alt_pams": True} if s.alt_pams else {})}, separators=(",", ":")), 0)
              for n, grp in enumerate(groups, 1) for ch in chroms]
     insert_jobs(c, items, k["name"], "crispr", batch, "rank_guides")
     return {"added": len(items), "batch": batch, "guides": len(gl)}
