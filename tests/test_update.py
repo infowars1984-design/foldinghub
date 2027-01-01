@@ -76,6 +76,25 @@ os.environ["FOLDING_HUB_HOME"] = tempfile.mkdtemp()
 ok("no private Python yet: the RNA add-on says to run setup first and does not crash", C.install_rna(msgs.append) is False and any("main setup" in m for m in msgs) and C.rna_installed() is False)
 ok("ViennaRNA is in the list of extra packages", C.RNA_PACKAGES == ["ViennaRNA"])
 
+# ---- GPU structure-job add-on
+msgs = []
+_scan = C.scan
+C.scan = lambda: {"gpu": "none", "vram_gb": 0, "tier": "C", "message": "", "driver": "", "driver_note": "", "disk_gb": 100}
+ok("no NVIDIA card: the structure add-on refuses and says so", C.install_boltz(msgs.append) is False and any("NVIDIA" in m for m in msgs) and C.boltz_installed() is False)
+msgs = []
+C.scan = lambda: {"gpu": "RTX 3090", "vram_gb": 24, "tier": "A", "message": "", "driver": "560.1", "driver_note": "Your NVIDIA driver (560.1) is older than 570.", "disk_gb": 100}
+ok("old driver: the structure add-on refuses and names the driver", C.install_boltz(msgs.append) is False and any("570" in m for m in msgs))
+msgs = []
+C.scan = lambda: {"gpu": "RTX 3090", "vram_gb": 24, "tier": "A", "message": "", "driver": "575.1", "driver_note": "", "disk_gb": 5}
+ok("not enough disk space: the structure add-on refuses", C.install_boltz(msgs.append) is False and any("disk" in m for m in msgs))
+calls = []
+C.scan = lambda: {"gpu": "RTX 3090", "vram_gb": 24, "tier": "A", "message": "", "driver": "575.1", "driver_note": "", "disk_gb": 100}
+_ic = C.install_components; C.install_components = lambda log, **k: (calls.append(k), True)[1]
+_bi = C.boltz_installed; C.boltz_installed = lambda: True
+msgs = []
+ok("good card and driver: it runs the full (not light) setup and reports success", C.install_boltz(msgs.append) is True and calls == [{"light": False}] and any("installed" in m for m in msgs))
+C.install_components = _ic; C.boltz_installed = _bi; C.scan = _scan
+
 # ---- site links and restart
 ok("site address with no scheme gets https", C.site_url("foldinghub.org", "/leaderboard.html") == "https://foldinghub.org/leaderboard.html")
 ok("trailing slash and spaces are tidied", C.site_url("  https://foldinghub.org/ ", "/leaderboard.html") == "https://foldinghub.org/leaderboard.html")

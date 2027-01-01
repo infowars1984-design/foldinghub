@@ -107,6 +107,18 @@ def gui():
     def rna_check():
         if core.rna_installed(): root.after(0, lambda: rna_btn.config(state="disabled", text="RNA folding: installed"))
     threading.Thread(target=rna_check, daemon=True).start()
+    boltz_btn = ttk.Button(bar2, text="Add GPU structure jobs (10 GB)"); boltz_btn.pack(side="left", padx=8)
+    def do_boltz():
+        if not messagebox.askyesno("Add GPU structure jobs", "This downloads GPU PyTorch and Boltz (about 10 GB, 10 to 30 minutes) into the app's own folder. It needs an NVIDIA graphics card. Continue?"): return
+        boltz_btn.config(state="disabled", text="Installing (large download)...")
+        def go():
+            ok = core.install_boltz(log)
+            root.after(0, lambda: boltz_btn.config(state="disabled" if ok else "normal", text="GPU structure jobs: installed" if ok else "Add GPU structure jobs (10 GB)"))
+        threading.Thread(target=go, daemon=True).start()
+    boltz_btn.config(command=do_boltz)
+    def boltz_check():
+        if core.boltz_installed(): root.after(0, lambda: boltz_btn.config(state="disabled", text="GPU structure jobs: installed"))
+    threading.Thread(target=boltz_check, daemon=True).start()
     upd = {"info": None}
     def do_update():
         info = upd["info"]

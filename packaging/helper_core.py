@@ -142,6 +142,39 @@ def install_rna(log):
         log(f"RNA add-on failed: {e}")
         return False
 
+def boltz_installed():
+    """True when the app's private Python can import Boltz and PyTorch."""
+    try:
+        py = venv_python()
+        return py.exists() and subprocess.run([str(py), "-c", "import boltz, torch"], capture_output=True, creationflags=NOWIN, timeout=120).returncode == 0
+    except Exception:
+        return False
+
+def install_boltz(log):
+    """Adds GPU structure jobs (GPU PyTorch + Boltz, about 10 GB) to the app's private Python, creating it if needed. Returns True on success."""
+    try:
+        s = scan()
+        if s["gpu"] == "none" or s["tier"] == "C":
+            log(s["driver_note"] or "No NVIDIA graphics card with enough memory was found, so structure jobs cannot run here. CRISPR checks and drug docking still work without one.")
+            return False
+        if s["driver_note"]:
+            log(s["driver_note"]); return False
+        if s["disk_gb"] < 16:
+            log(f"Only {s['disk_gb']} GB of disk space is free. Structure jobs need about 16 GB. Free some space and try again.")
+            return False
+        log("Adding GPU structure jobs. This is a large download (about 10 GB) and can take 10 to 30 minutes.")
+        if not install_components(log, light=False):
+            log("The structure-job add-on did not install. Copy the messages above and send them to the site owner.")
+            return False
+        if not boltz_installed():
+            log("Installed, but Boltz or PyTorch could not be loaded. Copy the messages above and send them to the site owner.")
+            return False
+        log("GPU structure jobs are installed. If the helper is running, press Stop and then Start (with the work type set to Automatic or Structures) so it can take them.")
+        return True
+    except Exception as e:
+        log(f"Structure-job add-on failed: {e}")
+        return False
+
 def ensure_uv(log):
     exe = data_dir() / "bin" / ("uv.exe" if os.name == "nt" else "uv")
     if exe.exists():
