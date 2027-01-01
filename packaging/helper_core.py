@@ -8,7 +8,8 @@ DOCK_PACKAGES = ["rdkit", "meeko", "gemmi", "scipy"]      # drug docking; AutoDo
 UV_BASE = "https://github.com/astral-sh/uv/releases/latest/download/"
 UV_FILES = {("Windows", "AMD64"): "uv-x86_64-pc-windows-msvc.zip", ("Linux", "x86_64"): "uv-x86_64-unknown-linux-gnu.tar.gz",
             ("Linux", "aarch64"): "uv-aarch64-unknown-linux-gnu.tar.gz"}
-UA = "FoldingHubHelper/1.0 (+https://foldinghub.org)"     # Cloudflare's Browser Integrity Check blocks the stock Python agent
+APP_VERSION = "1.1.0"
+UA = f"FoldingHubHelper/{APP_VERSION} (+https://foldinghub.org)"     # Cloudflare's Browser Integrity Check blocks the stock Python agent
 urllib.request.install_opener(urllib.request.build_opener())
 urllib.request._opener.addheaders = [("User-Agent", UA)]
 NOWIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -278,3 +279,109 @@ def fetch_conditions(server):
             return sorted(x["name"] for x in json.load(r))
     except Exception:
         return []
+
+
+# ---------------------------------------------------------------- updates
+# The update check never takes its instructions from the site the helper works for. The version and the SHA-256 fingerprint
+# of each official program come from the project's GitHub repository; the program itself comes from the official site.
+# If either one is tampered with alone, the fingerprints no longer match and nothing is installed.
+RELEASE_URL = "https://raw.githubusercontent.com/infowars1984-design/foldinghub/main/release/latest.json"
+DOWNLOAD_BASE = "https://foldinghub.org/get/"
+UPDATE_FILES = {"windows": "FoldingHubHelper.exe", "linux": "foldinghub-helper-linux"}
+MAX_UPDATE_BYTES = 200 * 1024 * 1024
+
+def version_tuple(v):
+    import re
+    if not isinstance(v, str) or not re.fullmatch(r"\d{1,4}(\.\d{1,4}){1,3}", v):
+        raise ValueError("bad version")
+    return tuple(int(x) for x in v.split("."))
+
+def platform_key():
+    return "windows" if os.name == "nt" else "linux" if sys.platform.startswith("linux") else ""
+
+def check_update(fetch=None, key=None):
+    """Returns None when up to date or when nothing can be decided, or {'version','file','sha256','size','notes'} for a newer official program.
+    Anything odd in the release file (bad version, wrong file name, bad fingerprint, huge size) is treated as 'no update'."""
+    import re
+    try:
+        if fetch is None:
+            with urllib.request.urlopen(RELEASE_URL, timeout=10) as r:
+                raw = r.read(100_000)
+        else:
+            raw = fetch()
+        d = json.loads(raw)
+        key = key or platform_key()
+        ent = d.get(key)
+        if not ent or version_tuple(d["version"]) <= version_tuple(APP_VERSION):
+            return None
+        if ent.get("file") != UPDATE_FILES.get(key) or not re.fullmatch(r"[0-9a-f]{64}", str(ent.get("sha256", ""))):
+            return None
+        size = ent.get("size")
+        if not isinstance(size, int) or isinstance(size, bool) or not 1_000_000 <= size <= MAX_UPDATE_BYTES:
+            return None
+        return {"version": d["version"], "file": ent["file"], "sha256": ent["sha256"], "size": size, "notes": str(d.get("notes", ""))[:300]}
+    except Exception:
+        return None
+
+def download_update(info, log, dest_dir=None, opener=None):
+    """Downloads the official program and checks its size and SHA-256 against the fingerprint from GitHub. Returns the file path, or None (nothing left behind)."""
+    import hashlib
+    dest_dir = pathlib.Path(dest_dir) if dest_dir else data_dir() / "update"
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    out = dest_dir / (info["file"] + ".download")
+    try:
+        log(f"Downloading version {info['version']} ({round(info['size'] / 2**20, 1)} MB)...")
+        h, n = hashlib.sha256(), 0
+        with (opener or urllib.request.urlopen)(DOWNLOAD_BASE + info["file"], timeout=60) as r, open(out, "wb") as f:
+            while True:
+                b = r.read(1 << 20)
+                if not b: break
+                n += len(b)
+                if n > info["size"]:
+                    raise ValueError("the file is larger than announced")
+                h.update(b); f.write(b)
+        if n != info["size"] or h.hexdigest() != info["sha256"]:
+            raise ValueError("the downloaded file does not match its official fingerprint")
+        log("Checked: the file matches its official fingerprint.")
+        return out
+    except Exception as e:
+        log(f"Update NOT installed: {e}")
+        try: out.unlink()
+        except OSError: pass
+        return None
+
+def apply_update(new_file, log, target=None, pid=None, popen=None):
+    """Windows, running as the packaged program: swap the new file in after this program exits, then start it again.
+    Anywhere else (or if the folder cannot be written): save the file in Downloads and say so. Returns 'restart', 'saved' or 'failed'."""
+    new_file = pathlib.Path(new_file)
+    target = pathlib.Path(target) if target else (pathlib.Path(sys.executable) if getattr(sys, "frozen", False) else None)
+    if os.name == "nt" and target is not None and target.suffix.lower() == ".exe":
+        try:
+            probe = target.parent / ".fh-write-test"
+            probe.write_text("x"); probe.unlink()
+            bat = pathlib.Path(tempfile.gettempdir()) / "foldinghub-update.bat"
+            pid = pid or os.getpid()
+            bat.write_text("\r\n".join([
+                "@echo off",
+                ":wait",
+                f'tasklist /FI "PID eq {pid}" 2>nul | find "{pid}" >nul',
+                "if not errorlevel 1 (timeout /t 1 >nul & goto wait)",
+                f'move /y "{new_file}" "{target}" >nul',
+                f'start "" "{target}"',
+                '(goto) 2>nul & del "%~f0"', ""]))
+            (popen or subprocess.Popen)(["cmd", "/c", str(bat)], creationflags=NOWIN | getattr(subprocess, "DETACHED_PROCESS", 0), close_fds=True)
+            log("The update will be installed as soon as this window closes, and the app will open again.")
+            return "restart"
+        except Exception as e:
+            log(f"Could not replace the program in place ({e}).")
+    try:
+        dl = pathlib.Path.home() / "Downloads"
+        dl = dl if dl.is_dir() else data_dir()
+        final = dl / new_file.name
+        if final.exists(): final = dl / (new_file.stem + "-new" + new_file.suffix)
+        shutil.move(str(new_file), str(final))
+        log(f"The new version is saved as {final}. Close this app and open that file instead.")
+        return "saved"
+    except Exception as e:
+        log(f"Could not save the update: {e}")
+        return "failed"

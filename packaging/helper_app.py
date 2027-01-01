@@ -29,7 +29,7 @@ def cli(argv):
 def gui():
     import tkinter as tk
     from tkinter import ttk, messagebox
-    root = tk.Tk(); root.title("Folding Hub Helper"); root.geometry("680x720")
+    root = tk.Tk(); root.title("Folding Hub Helper " + core.APP_VERSION); root.geometry("680x720")
     q = queue.Queue(); log = q.put
     cfg = core.load_config(); runner = core.Runner(log); info = core.scan()
     pad = {"padx": 12, "pady": 4}
@@ -88,6 +88,35 @@ def gui():
         collect(); w = WORKS[work.get()]
         threading.Thread(target=lambda: core.self_test(server.get().strip(), w, log), daemon=True).start()
     ttk.Button(bar, text="Test my setup", command=do_test).pack(side="left", padx=8)
+    upd = {"info": None}
+    def do_update():
+        info = upd["info"]
+        if not info: return
+        if not messagebox.askyesno("Update Folding Hub Helper", f"Version {info['version']} is available (you have {core.APP_VERSION}).\n\nThe new program is downloaded from foldinghub.org and checked against a fingerprint published on GitHub before anything is installed. The app will close and open again.\n\nUpdate now?"):
+            return
+        def go():
+            path = core.download_update(info, log)
+            if not path: return
+            runner.stop()
+            res = core.apply_update(path, log)
+            if res == "restart": root.after(500, root.destroy)
+        threading.Thread(target=go, daemon=True).start()
+    upd_bar = ttk.Frame(root)
+    upd_lbl = ttk.Label(upd_bar, text="", foreground="#8a5a00"); upd_lbl.pack(side="left")
+    ttk.Button(upd_bar, text="Update now", command=do_update).pack(side="left", padx=8)
+    def do_check(quiet=False):
+        def go():
+            info = core.check_update(); upd["info"] = info
+            if info:
+                def show_bar():
+                    upd_lbl.config(text=f"A new version ({info['version']}) is available. You have {core.APP_VERSION}.")
+                    upd_bar.pack(fill="x", padx=12, before=prog)
+                root.after(0, show_bar)                          # window changes only from the window's own thread
+                log(f"Update available: {info['version']}." + (" " + info["notes"] if info["notes"] else ""))
+            elif not quiet:
+                log(f"You have the newest version ({core.APP_VERSION}), or the update check could not be reached.")
+        threading.Thread(target=go, daemon=True).start()
+    ttk.Button(bar, text="Check for updates", command=lambda: do_check()).pack(side="left", padx=8)
     state = ttk.Label(bar, text=""); state.pack(side="left", padx=8)
     prog = ttk.Frame(root); prog.pack(fill="x", padx=12)
     pbar = ttk.Progressbar(prog, mode="indeterminate"); stage = ttk.Label(prog, text="", foreground="#555")
@@ -153,6 +182,7 @@ def gui():
     if not server.get().strip(): log("The site address box is empty. Type the address you were given, for example https://foldinghub.org")
     if info["tier"] == "C": log("This computer has no graphics card for protein structure jobs. It can run CRISPR checks and drug docking, or you can use Folding@home (button above).")
     threading.Thread(target=refresh_conditions, daemon=True).start()
+    do_check(quiet=True)                         # only tells you; it never installs anything by itself, not even when started at sign-in
     if "--auto" in sys.argv:                     # started by Windows at sign-in: stay out of the way and start working
         root.iconify()
         if core.installed() and server.get().strip():

@@ -1,0 +1,54 @@
+import sys, os, io, json, hashlib, tempfile, pathlib
+sys.path.insert(0, "PROJECT/packaging")
+import helper_core as C
+res = []
+def ok(n, c): print(("PASS " if c else "FAIL ") + n); res.append(bool(c))
+logs = []; log = logs.append
+sha = lambda b: hashlib.sha256(b).hexdigest()
+DATA = os.urandom(1_500_000)
+good = {"version": "9.0.0", "notes": "n", "windows": {"file": "FoldingHubHelper.exe", "sha256": sha(DATA), "size": len(DATA)}}
+chk = lambda d, key="windows": C.check_update(lambda: json.dumps(d).encode(), key)
+ok("version compare", C.version_tuple("1.10.0") > C.version_tuple("1.9.9") and C.version_tuple("1.1.0") == (1, 1, 0))
+ok("newer release is offered", chk(good)["version"] == "9.0.0")
+ok("same version: no update", chk({**good, "version": C.APP_VERSION}) is None)
+ok("older version: no update", chk({**good, "version": "0.1"}) is None)
+ok("no entry for this platform: no update", chk(good, "linux") is None)
+for name, bad in (("other file name", {**good, "windows": {**good["windows"], "file": "..\\evil.exe"}}),
+                  ("short fingerprint", {**good, "windows": {**good["windows"], "sha256": "abc"}}),
+                  ("uppercase/odd fingerprint", {**good, "windows": {**good["windows"], "sha256": "G" * 64}}),
+                  ("huge size", {**good, "windows": {**good["windows"], "size": 10**10}}),
+                  ("tiny size", {**good, "windows": {**good["windows"], "size": 10}}),
+                  ("bad version text", {**good, "version": "9.0.0; rm -rf"})):
+    ok("refused: " + name, chk(bad) is None)
+ok("garbage release file: no update, no crash", C.check_update(lambda: b"<html>nope") is None)
+ok("network failure: no update, no crash", C.check_update(lambda: (_ for _ in ()).throw(OSError("offline"))) is None)
+info = chk(good)
+def opener(data, calls=[]):
+    def o(url, timeout=0):
+        calls.append(url); return io.BytesIO(data)
+    return o
+d = tempfile.mkdtemp(); calls = []
+p = C.download_update(info, log, d, opener(DATA, calls))
+ok("good download passes and comes from the official address", p and p.read_bytes() == DATA and calls == ["https://foldinghub.org/get/FoldingHubHelper.exe"])
+p2 = C.download_update(info, log, d, opener(DATA[:-1] + b"X"))
+ok("tampered file is refused and deleted", p2 is None and not list(pathlib.Path(d).glob("*.download")) or (p2 is None and not (pathlib.Path(d) / "FoldingHubHelper.exe.download").exists()))
+p3 = C.download_update(info, log, d, opener(DATA + b"extra"))
+ok("file longer than announced is refused", p3 is None and not (pathlib.Path(d) / "FoldingHubHelper.exe.download").exists())
+p4 = C.download_update(info, log, d, opener(DATA[:-10]))
+ok("short file is refused", p4 is None)
+# apply: never runs anything here
+launched = []
+class FakePopen:
+    def __init__(self, cmd, **kw): launched.append(cmd)
+target = pathlib.Path(d) / "FoldingHubHelper.exe"; target.write_bytes(b"old")
+newf = pathlib.Path(d) / "new.exe"; newf.write_bytes(b"new")
+if os.name == "nt":
+    r = C.apply_update(newf, log, target=target, pid=4242, popen=FakePopen)
+    bat = pathlib.Path(tempfile.gettempdir()) / "foldinghub-update.bat"
+    ok("windows: restart script written, waits for this program, swaps, restarts", r == "restart" and launched and 'PID eq 4242' in bat.read_text() and "move /y" in bat.read_text() and str(target) in bat.read_text())
+else:
+    home = tempfile.mkdtemp(); os.environ["HOME"] = home; (pathlib.Path(home) / "Downloads").mkdir()
+    r = C.apply_update(newf, log, target=target, popen=FakePopen)
+    ok("non-Windows: file is saved to Downloads, nothing launched", r == "saved" and not launched and (pathlib.Path(home) / "Downloads" / "new.exe").read_bytes() == b"new")
+ok("the running program is never overwritten directly", target.read_bytes() == b"old" or os.name == "nt")
+print(f"\n{sum(res)}/{len(res)} passed"); sys.exit(0 if all(res) else 1)
