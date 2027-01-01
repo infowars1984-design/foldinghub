@@ -2,6 +2,8 @@
 
 Self-hosted job tracker for volunteer protein-structure predictions (Boltz-2), CRISPR off-target scans and drug docking (AutoDock Vina).
 
+Live site: https://foldinghub.org. Software MIT, data CC BY 4.0. Open to volunteers: download the helper and donate spare computer time to rare-syndrome research (Prader-Willi, Schaaf-Yang/MAGEL2 and more).
+
 ## Run the server (on your NAS-side PC)
 ```
 cd server

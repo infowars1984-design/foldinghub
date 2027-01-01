@@ -1734,5 +1734,18 @@ def admin_monitor(request: Request, x_admin_token: Optional[str] = Header(None))
         out["boot_s"] = now - psutil.boot_time()
     return out
 
+
+_SITE = "https://foldinghub.org"
+_SITEMAP_PAGES = ["/", "/about.html", "/scientists.html", "/guides.html", "/downloads.html", "/summary.html", "/analysis.html", "/drugs.html", "/leaderboard.html", "/request.html", "/structure.html", "/privacy.html"]
+
+@app.get("/robots.txt", include_in_schema=False)
+def robots_txt():
+    return PlainTextResponse("User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /admin-requests.html\nDisallow: /monitor.html\nDisallow: /submit.html\n\nSitemap: " + _SITE + "/sitemap.xml\n")
+
+@app.get("/sitemap.xml", include_in_schema=False)
+def sitemap_xml():
+    body = "".join(f"<url><loc>{_SITE}{p}</loc></url>" for p in _SITEMAP_PAGES)
+    return Response('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + body + "</urlset>", media_type="application/xml")
+
 app.mount("/", StaticFiles(directory=os.path.join(HERE, "static"), html=True), name="static")
 
