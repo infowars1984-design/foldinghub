@@ -1,1 +1,9 @@
-{"version":"1.1.2","notes":"Fixes the restart step of the update button","windows":{"file":"FoldingHubHelper.exe","sha256":"bc9fa1f56c624cd4bdd5405d1402622529d0aa1edc8c9f6ab3df3e8e71bc1c1a","size":13215362}}
+{
+ "version": "1.1.3",
+ "notes": "Adds antisense/siRNA screening and RNA folding support",
+ "windows": {
+  "file": "FoldingHubHelper.exe",
+  "sha256": "a86b67bdd6ac924fa57b8eeeaae3e44780bff4b7de719c51f6d7656b7c525477",
+  "size": 13217579
+ }
+}
