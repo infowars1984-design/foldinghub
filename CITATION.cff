@@ -5,6 +5,7 @@ type: software
 version: "1.1.9"
 date-released: "2027-01-01"
 license: MIT
+doi: 10.5281/zenodo.25878469
 url: "https://foldinghub.org"
 repository-code: "https://github.com/infowars1984-design/foldinghub"
 authors:
