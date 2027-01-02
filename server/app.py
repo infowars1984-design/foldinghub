@@ -36,6 +36,10 @@ def db():
     return c
 
 _c = db()
+try:    # write-ahead log: readers and the one writer no longer block each other, which removes the "database is locked" errors. Stays on in the file.
+    _c.execute("PRAGMA journal_mode=WAL")
+except sqlite3.OperationalError:
+    print("WARNING: could not switch the database to WAL mode (it is busy); it will stay in the old mode until the next start.")
 _c.execute("""CREATE TABLE IF NOT EXISTS jobs(
  id INTEGER PRIMARY KEY, name TEXT, syndrome TEXT, gene TEXT, kind TEXT, yaml TEXT,
  min_vram INTEGER, priority INTEGER DEFAULT 0, status TEXT DEFAULT 'queued',
