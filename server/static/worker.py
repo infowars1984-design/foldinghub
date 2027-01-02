@@ -792,7 +792,7 @@ def boltz_extra_args(help_text=None, has_kernels=None):
         help_text = _BOLTZ_HELP["t"]
     return ["--no_kernels"] if "--no_kernels" in help_text else []
 
-def run_logged(cmd, timeout, keep=60):
+def run_logged(cmd, timeout, keep=90):
     """Runs a program, prints what it says (so it reaches the window and helper.log) and, if it fails, raises an error that ends with the last lines it printed."""
     import collections, threading
     tail = collections.deque(maxlen=keep)
@@ -812,7 +812,38 @@ def run_logged(cmd, timeout, keep=60):
         if p.poll() is None: p.kill()
     if rc != 0:
         last = " | ".join(list(tail)[-6:])
-        raise RuntimeError(f"{os.path.basename(str(cmd[0]))} exited with code {rc}: {last[-240:]}")
+        err = RuntimeError(f"{os.path.basename(str(cmd[0]))} exited with code {rc}: {last[-240:]}")
+        err.tail = "\n".join(tail)                     # the last lines in full, so callers can tell what kind of failure it was
+        raise err
+
+def boltz_result_complete(out, job_yaml):
+    """True when Boltz wrote every file a finished prediction has: a structure, a readable confidence file with the scores, and the per-residue confidence.
+    An affinity job also needs its affinity file."""
+    out = pathlib.Path(out)
+    cifs = [f for f in out.rglob("*.cif") if f.stat().st_size > 0]
+    plddt = list(out.rglob("plddt_*.npz"))
+    conf = False
+    for f in out.rglob("confidence_*.json"):
+        try:
+            d = json.loads(f.read_text())
+            conf = conf or ("confidence_score" in d and "complex_plddt" in d)
+        except Exception:
+            pass
+    aff = True
+    if "affinity" in (job_yaml or ""):
+        aff = False
+        for f in out.rglob("affinity_*.json"):
+            try: aff = aff or ("affinity_pred_value" in json.loads(f.read_text()))
+            except Exception: pass
+    return bool(cifs and plddt and conf and aff)
+
+def boltz_closedown_only(err, out, job_yaml):
+    """Boltz sometimes runs out of the computer's memory only while closing down, after it has already written a finished result.
+    Returns True for exactly that case: the error is in the close-down step and all result files are complete."""
+    tail = getattr(err, "tail", "") or str(err)
+    low = tail.lower()
+    closing = "teardown" in low and ("not enough memory" in low or "alloc_cpu" in low or "out of memory" in low)
+    return closing and boltz_result_complete(out, job_yaml)
 
 def work(a, wid, job):
     check_job(job["yaml"])
@@ -824,12 +855,17 @@ def work(a, wid, job):
         cmd = ["boltz", "predict", str(y), "--out_dir", str(out), "--use_msa_server"]
         extra = boltz_extra_args()
         try:
-            run_logged(cmd + extra, timeout=3 * 3600)
-        except RuntimeError:
-            if extra or not kernels_present(): raise
-            print("  The GPU speed-up did not work; trying once more in Boltz's standard mode.")
-            shutil.rmtree(out, ignore_errors=True)
-            run_logged(cmd + ["--no_kernels"], timeout=3 * 3600)
+            try:
+                run_logged(cmd + extra, timeout=3 * 3600)
+            except RuntimeError as e:
+                if boltz_closedown_only(e, out, job["yaml"]): raise
+                if extra or not kernels_present(): raise
+                print("  The GPU speed-up did not work; trying once more in Boltz's standard mode.")
+                shutil.rmtree(out, ignore_errors=True)
+                run_logged(cmd + ["--no_kernels"], timeout=3 * 3600)
+        except RuntimeError as e:
+            if not boltz_closedown_only(e, out, job["yaml"]): raise
+            print("  Boltz ran out of memory only while closing down; its result files are complete, so they are kept.")
         zp = pathlib.Path(td) / "result.zip"
         with zipfile.ZipFile(zp, "w", zipfile.ZIP_DEFLATED) as z:
             for f in out.rglob("*"):
@@ -911,7 +947,7 @@ def main():
                 time.sleep(120); continue
             _t0 = time.time()
             r = requests.post(f"{a.server}/api/claim", timeout=30,
-                              json={"worker": wid, "vram_gb": h["vram_gb"], "syndrome": a.syndrome, "engines": now, "caps": ["altpam", "oligo"] + (["rnafold"] if have_vienna() else [])})
+                              json={"worker": wid, "vram_gb": h["vram_gb"], "ram_gb": h["ram_gb"], "syndrome": a.syndrome, "engines": now, "caps": ["altpam", "oligo"] + (["rnafold"] if have_vienna() else [])})
             job = r.json().get("job")
             if time.time() - _t0 > 5: print(f"  (asking for a job took {time.time() - _t0:.0f} s)")
             if not job:

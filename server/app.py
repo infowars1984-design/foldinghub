@@ -43,9 +43,16 @@ _c.execute("""CREATE TABLE IF NOT EXISTS jobs(
 for col in ("need INTEGER DEFAULT 2", "result TEXT", "submitter TEXT"):
     try: _c.execute(f"ALTER TABLE jobs ADD COLUMN {col}")
     except sqlite3.OperationalError: pass
-for col in ("engine TEXT DEFAULT 'boltz'", "batch TEXT", "on_done TEXT", "quality TEXT", "spread REAL", "expected TEXT", "control TEXT", "caps TEXT"):
+for col in ("engine TEXT DEFAULT 'boltz'", "batch TEXT", "on_done TEXT", "quality TEXT", "spread REAL", "expected TEXT", "control TEXT", "caps TEXT", "min_ram INTEGER"):
     try: _c.execute(f"ALTER TABLE jobs ADD COLUMN {col}")
     except sqlite3.OperationalError: pass
+def ram_needed(residues):
+    """Computer memory (GB) a structure job needs. Rounded down a little so a 16 GB or 32 GB computer that reports 15.x or 31.x still qualifies."""
+    return 0 if residues <= 500 else 14 if residues <= 1000 else 28
+def _residues(y):
+    return sum(len(x) for x in re.findall(r"sequence:\s*([A-Za-z]+)", y or ""))
+for _i, _y in _c.execute("SELECT id,yaml FROM jobs WHERE min_ram IS NULL AND COALESCE(engine,'boltz')='boltz'").fetchall():
+    _c.execute("UPDATE jobs SET min_ram=? WHERE id=?", (ram_needed(_residues(_y)), _i))
 _c.execute("UPDATE jobs SET quality=CASE WHEN need>? THEN 'verified-after-tiebreak' ELSE 'verified' END WHERE status='done' AND quality IS NULL", (REPLICAS,))
 _c.execute("CREATE TABLE IF NOT EXISTS blobs(sha TEXT PRIMARY KEY, data TEXT, created REAL)")     # receptor files for docking jobs, stored once by hash
 _c.execute("""CREATE TABLE IF NOT EXISTS analyses(id INTEGER PRIMARY KEY, batch TEXT, analyzer TEXT, syndrome TEXT, created REAL,
@@ -333,6 +340,7 @@ def find_site(site, het, res):
 
 def insert_jobs(c, items, submitter, engine="boltz", batch=None, on_done=None):
     for name, syndrome, gene, kind, y, prio in items:
+        ram = 0
         caps = None                      # a job that needs a newer helper says so; older helpers never claim it
         if engine == "crispr":
             validate_crispr(y); vram = 0
@@ -341,11 +349,11 @@ def insert_jobs(c, items, submitter, engine="boltz", batch=None, on_done=None):
         elif engine == "vina":
             validate_vina(y, c); vram = 0
         else:
-            res = validate(y); vram = 8 if res <= 500 else 16 if res <= 1000 else 24
+            res = validate(y); vram = 8 if res <= 500 else 16 if res <= 1000 else 24; ram = ram_needed(res)
         if on_done and (on_done not in ANALYZERS or not batch or not BATCH_RE.fullmatch(batch)):
             raise ValueError("bad batch or analysis name")
-        c.execute("INSERT INTO jobs(name,syndrome,gene,kind,yaml,min_vram,priority,created,need,submitter,engine,batch,on_done,caps) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                  (name[:80], syndrome[:80], gene[:40], kind, y, vram, prio, time.time(), REPLICAS, submitter, engine, batch or None, on_done or None, caps))
+        c.execute("INSERT INTO jobs(name,syndrome,gene,kind,yaml,min_vram,priority,created,need,submitter,engine,batch,on_done,caps,min_ram) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                  (name[:80], syndrome[:80], gene[:40], kind, y, vram, prio, time.time(), REPLICAS, submitter, engine, batch or None, on_done or None, caps, ram))
 
 class JobIn(BaseModel):
     name: str
@@ -376,6 +384,7 @@ def add_jobs(request: Request, jobs: List[JobIn], x_admin_token: Optional[str] =
 class Worker(BaseModel):
     worker: str
     vram_gb: int = 0
+    ram_gb: int = 0                         # the computer's memory; 0 = not reported (an older helper), which is never held back
     syndrome: str = ""
     engines: List[str] = ["boltz"]          # what this computer is willing and able to run: any of boltz, crispr, vina (auto = all it can)
     caps: List[str] = []                    # newer abilities of this helper, for example "altpam"; an older helper sends none and is never given such jobs
@@ -404,12 +413,12 @@ def claim(w: Worker):
             prefer = "boltz" if w.vram_gb >= 8 else ""           # auto mode: a graphics card goes to structures first; plain computers take whichever waited longest
             caps = [x for x in w.caps if x in ("altpam", "oligo", "rnafold")]
             capsql = "AND (COALESCE(caps,'')='' OR caps IN (%s))" % ",".join("?" * len(caps)) if caps else "AND COALESCE(caps,'')=''"
-            r = c.execute(f"""SELECT * FROM jobs WHERE status IN ('queued','running') AND min_vram<=? AND (?='' OR syndrome=?)
+            r = c.execute(f"""SELECT * FROM jobs WHERE status IN ('queued','running') AND min_vram<=? AND COALESCE(min_ram,0)<=? AND (?='' OR syndrome=?)
               AND COALESCE(engine,'boltz') IN ({",".join("?" * len(eng))}) {capsql}
               AND (SELECT COUNT(*) FROM runs WHERE job_id=jobs.id AND status IN ('running','done'))<need
               AND NOT EXISTS (SELECT 1 FROM runs WHERE job_id=jobs.id AND worker=? AND status IN ('running','done'))
-              ORDER BY priority DESC, CASE WHEN COALESCE(engine,'boltz')=? THEN 0 ELSE 1 END, id LIMIT 1""",
-                          (w.vram_gb, w.syndrome, w.syndrome, *eng, *caps, w.worker, prefer)).fetchone()
+              ORDER BY priority DESC, CASE WHEN COALESCE(engine,'boltz')=? THEN 0 ELSE 1 END, COALESCE(min_ram,0) DESC, id LIMIT 1""",
+                          (w.vram_gb, w.ram_gb if w.ram_gb > 0 else 10**6, w.syndrome, w.syndrome, *eng, *caps, w.worker, prefer)).fetchone()
             if r:
                 c.execute("INSERT INTO runs(job_id,worker,claimed,status) VALUES(?,?,?,'running')", (r["id"], w.worker, time.time()))
                 c.execute("UPDATE jobs SET status='running' WHERE id=?", (r["id"],))
@@ -1675,8 +1684,8 @@ def make_control(request: Request, b: ControlIn, x_admin_token: Optional[str] = 
         raise HTTPException(404, "that job is not finished")
     if j["control"] is not None or j["expected"]:
         raise HTTPException(409, "that job is already a check job")
-    c.execute("INSERT INTO jobs(name,syndrome,gene,kind,yaml,min_vram,priority,created,need,submitter,engine,batch,on_done,expected) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-              (j["name"], j["syndrome"], j["gene"], j["kind"], j["yaml"], j["min_vram"], j["priority"], time.time(), REPLICAS, j["submitter"], j["engine"], None, None, j["metrics"]))
+    c.execute("INSERT INTO jobs(name,syndrome,gene,kind,yaml,min_vram,priority,created,need,submitter,engine,batch,on_done,expected,min_ram) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+              (j["name"], j["syndrome"], j["gene"], j["kind"], j["yaml"], j["min_vram"], j["priority"], time.time(), REPLICAS, j["submitter"], j["engine"], None, None, j["metrics"], j["min_ram"]))
     return {"check_job_id": c.execute("SELECT last_insert_rowid()").fetchone()[0], "copy_of": job_id}
 
 @app.get("/api/admin/controls")
