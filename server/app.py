@@ -64,7 +64,7 @@ app = FastAPI(title="Folding Hub", docs_url=None, redoc_url=None, openapi_url=No
 
 # ---------------- rate limits, size limits, security headers ----------------
 HITS = collections.defaultdict(collections.deque)
-LIMITS = {"/api/claim": 120, "/api/complete": 120, "/api/fail": 30, "/api/submit": 20, "/api/variants": 20, "/api/keys": 10, "/get/dataset": 4, "/api/profile": 10, "/api/submit-crispr": 20, "/api/submit-vina": 20, "/api/requests": 30, "/api/structure": 30, "/api/drugs": 30, "/api/blob": 120, "/api/me": 30, "/api/leaderboard": 60, "/api/admin": 30}
+LIMITS = {"/api/claim": 120, "/api/complete": 120, "/api/fail": 30, "/api/submit": 20, "/api/variants": 20, "/api/keys": 10, "/get/dataset": 4, "/api/profile": 10, "/api/submit-crispr": 20, "/api/submit-vina": 20, "/api/requests": 30, "/api/structure": 30, "/api/drugs": 30, "/api/blob": 120, "/api/me": 30, "/api/leaderboard": 60, "/api/admin": 30, "/api/helper-log": 3}
 HEADERS = {"X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer",
            "Content-Security-Policy": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'"}
 
@@ -1179,6 +1179,48 @@ def new_request(q: RequestIn):
     cur = c.execute("INSERT INTO requests(created,syndrome,gene,task,region,contact,note) VALUES(?,?,?,?,?,?,?)",
                     (time.time(), q.syndrome, gene, q.task, q.region if q.task == "guides" else "", q.contact.strip(), q.note.strip()))
     return {"id": cur.lastrowid, "status_url": f"/quickstart.html?id={cur.lastrowid}"}
+
+# ---------------- helper log uploads (sent only when someone clicks "Send log" in the helper) ----------------
+LOG_DIR = os.path.join(os.path.dirname(DB) or ".", "helper-logs")
+LOG_MAX_BYTES, LOG_KEEP = 150_000, 200
+
+class HelperLogIn(BaseModel):
+    text: str
+    worker: str = ""
+    version: str = ""
+    note: str = ""
+
+@app.post("/api/helper-log")
+def helper_log(b: HelperLogIn):
+    worker = b.worker if re.fullmatch(r"[0-9a-f]{12}", b.worker or "") else "unknown"
+    version = b.version if re.fullmatch(r"[0-9.]{1,12}", b.version or "") else "?"
+    text = b.text[-LOG_MAX_BYTES:]
+    if len(text.strip()) < 1:
+        raise HTTPException(400, "the log is empty")
+    os.makedirs(LOG_DIR, exist_ok=True)
+    files = sorted(os.listdir(LOG_DIR))
+    for old in files[:max(0, len(files) - LOG_KEEP + 1)]:
+        try: os.remove(os.path.join(LOG_DIR, old))
+        except OSError: pass
+    name = f"{time.strftime('%Y%m%d-%H%M%S')}-{worker}-{secrets.token_hex(2)}.log"
+    note = re.sub(r"[\r\n]+", " ", (b.note or "")[:300])
+    with open(os.path.join(LOG_DIR, name), "w", encoding="utf-8", errors="replace") as f:
+        f.write(f"# helper {version}, worker {worker}, note: {note}\n{text}")
+    return {"id": name}
+
+@app.get("/api/admin/helper-logs")
+def admin_helper_logs(request: Request, x_admin_token: Optional[str] = Header(None)):
+    need_admin(request, x_admin_token)
+    return sorted(os.listdir(LOG_DIR), reverse=True) if os.path.isdir(LOG_DIR) else []
+
+@app.get("/api/admin/helper-logs/{name}")
+def admin_helper_log(name: str, request: Request, x_admin_token: Optional[str] = Header(None)):
+    need_admin(request, x_admin_token)
+    if not re.fullmatch(r"[0-9]{8}-[0-9]{6}-([0-9a-f]{12}|unknown)-[0-9a-f]{4}", name.removesuffix(".log")):
+        raise HTTPException(404, "no such log")
+    path = os.path.join(LOG_DIR, name)
+    if not os.path.isfile(path): raise HTTPException(404, "no such log")
+    return PlainTextResponse(open(path, encoding="utf-8", errors="replace").read())
 
 @app.get("/api/requests/{rid}")
 def request_status(rid: int):

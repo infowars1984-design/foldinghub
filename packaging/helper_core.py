@@ -9,7 +9,7 @@ DOCK_PACKAGES = ["rdkit", "meeko", "gemmi", "scipy"]      # drug docking; AutoDo
 UV_BASE = "https://github.com/astral-sh/uv/releases/latest/download/"
 UV_FILES = {("Windows", "AMD64"): "uv-x86_64-pc-windows-msvc.zip", ("Linux", "x86_64"): "uv-x86_64-unknown-linux-gnu.tar.gz",
             ("Linux", "aarch64"): "uv-aarch64-unknown-linux-gnu.tar.gz"}
-APP_VERSION = "1.1.11"
+APP_VERSION = "1.1.12"
 UA = f"FoldingHubHelper/{APP_VERSION} (+https://foldinghub.org)"     # Cloudflare's Browser Integrity Check blocks the stock Python agent
 urllib.request.install_opener(urllib.request.build_opener())
 urllib.request._opener.addheaders = [("User-Agent", UA)]
@@ -187,6 +187,41 @@ def install_boltz(log):
         return True
     except Exception as e:
         log(f"Structure-job add-on failed: {e}")
+        return False
+
+def log_path():
+    return pathlib.Path.home() / "FoldingHub" / "helper.log"
+
+def redact_log(text):
+    """Takes the computer's user name out of file paths before a log is sent, and keeps at most the last 120 KB."""
+    names = {pathlib.Path.home().name}
+    try: names.add(os.environ.get("USERNAME") or os.environ.get("USER") or "")
+    except Exception: pass
+    text = text[-120_000:]
+    text = re.sub(r"(?i)([A-Z]:[\\/]+Users[\\/]+)[^\\/\s\"']+", r"\1<user>", text)
+    text = re.sub(r"(/(?:home|Users)/)[^/\s\"']+", r"\1<user>", text)
+    for n in sorted((n for n in names if len(n) >= 3), key=len, reverse=True):
+        text = re.sub(re.escape(n), "<user>", text, flags=re.I)
+    return text
+
+def upload_log(server, log, note="", opener=None):
+    """Sends the helper log (user name removed from paths) to the site owner. Returns True on success."""
+    try:
+        f = log_path()
+        if not f.exists():
+            log("There is no log file yet. Start helping for a minute, then try again."); return False
+        text = redact_log(f.read_text(encoding="utf-8", errors="replace"))
+        wid = ""
+        try: wid = (pathlib.Path.home() / ".folding_hub_id").read_text().strip()
+        except Exception: pass
+        body = json.dumps({"text": text, "worker": wid, "version": APP_VERSION, "note": note}).encode()
+        req = urllib.request.Request(site_url(server, "/api/helper-log"), data=body, headers={"Content-Type": "application/json"})
+        with (opener or urllib.request.urlopen)(req, timeout=30) as r:
+            d = json.load(r)
+        log(f"Log sent to the site owner (reference {d.get('id', '?')}). Thank you.")
+        return True
+    except Exception as e:
+        log(f"Could not send the log: {e}")
         return False
 
 def ensure_uv(log):

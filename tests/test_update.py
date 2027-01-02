@@ -112,6 +112,33 @@ C.subprocess.run = lambda *a, **k: _P(0)
 ok("both import: no problem reported", C.boltz_problem() == "")
 C.subprocess.run = _run; C.venv_python = _vp
 
+# ---- log upload
+os.environ["FOLDING_HUB_HOME"] = tempfile.mkdtemp()
+_home = pathlib.Path.home; fake_home = pathlib.Path(tempfile.mkdtemp()) / "davidsmith"; (fake_home / "FoldingHub").mkdir(parents=True)
+pathlib.Path.home = classmethod(lambda cls: fake_home) if False else (lambda: fake_home)
+(fake_home / "FoldingHub" / "helper.log").write_text("start C:\\Users\\davidsmith\\AppData\\Local\\x.py and /home/davidsmith/y\nGPU: RTX 3090\n" + "z" * 200_000, encoding="utf-8")
+(fake_home / ".folding_hub_id").write_text("0123456789ab")
+red = C.redact_log((fake_home / "FoldingHub" / "helper.log").read_text())
+ok("log is cut to the last 120 KB", len(red) <= 120_000 + 50)
+red2 = C.redact_log("start C:\\Users\\davidsmith\\AppData\\x.py and /home/davidsmith/y and davidsmith again")
+ok("user name is removed from Windows paths, Linux paths and free text", "davidsmith" not in red2 and "C:\\Users\\<user>" in red2 and "/home/<user>" in red2)
+sent = {}
+class _R:
+    def __enter__(s): return s
+    def __exit__(s, *a): pass
+    def read(s): return b'{"id": "20270101-000000-0123456789ab.log"}'
+def _open(req, timeout=0): sent["url"] = req.full_url; sent["body"] = json.loads(req.data); return _R()
+msgs = []
+ok("log upload succeeds and says so", C.upload_log("foldinghub.org", msgs.append, "test", opener=_open) is True and any("Log sent" in m for m in msgs))
+ok("it posts to the site's log address with version, worker id and a cleaned text", sent["url"] == "https://foldinghub.org/api/helper-log" and sent["body"]["worker"] == "0123456789ab" and sent["body"]["version"] == C.APP_VERSION and "davidsmith" not in sent["body"]["text"])
+def _fail(req, timeout=0): raise OSError("no network")
+msgs = []
+ok("a network error is reported, not raised", C.upload_log("foldinghub.org", msgs.append, opener=_fail) is False and any("Could not send" in m for m in msgs))
+(fake_home / "FoldingHub" / "helper.log").unlink()
+msgs = []
+ok("no log file yet: says so", C.upload_log("foldinghub.org", msgs.append, opener=_open) is False and any("no log file" in m for m in msgs))
+pathlib.Path.home = _home
+
 # ---- site links and restart
 ok("site address with no scheme gets https", C.site_url("foldinghub.org", "/leaderboard.html") == "https://foldinghub.org/leaderboard.html")
 ok("trailing slash and spaces are tidied", C.site_url("  https://foldinghub.org/ ", "/leaderboard.html") == "https://foldinghub.org/leaderboard.html")

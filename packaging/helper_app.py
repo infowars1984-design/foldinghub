@@ -116,6 +116,10 @@ def gui():
             root.after(0, lambda: boltz_btn.config(state="disabled" if ok else "normal", text="GPU structure jobs: installed" if ok else "Add GPU structure jobs (10 GB)"))
         threading.Thread(target=go, daemon=True).start()
     boltz_btn.config(command=do_boltz)
+    def do_sendlog():
+        if not messagebox.askyesno("Send log", "This sends the helper's log file (what this program has printed, with your user name removed from file paths) to the person running this site, to help fix a problem. It does not include your files or any personal data. Send it now?"): return
+        threading.Thread(target=lambda: core.upload_log(server.get().strip(), log), daemon=True).start()
+    ttk.Button(bar2, text="Send log", command=do_sendlog).pack(side="left", padx=8)
     if os.name == "nt":
         def do_vc():
             if not messagebox.askyesno("Fix Windows runtime", "Structure jobs need Microsoft's free Visual C++ runtime. This opens Microsoft's own download page (vc_redist.x64.exe, about 25 MB). Run the file it downloads, then restart this app.\n\nOpen the download now?"): return
