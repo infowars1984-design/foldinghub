@@ -1,9 +1,9 @@
 {
- "version": "1.1.16",
- "notes": "Fixes Boltz structure jobs on Windows: repairs its data download and works without the optional GPU kernels",
+ "version": "1.1.17",
+ "notes": "Optional GPU speed-up button for Linux, with automatic fallback if it fails",
  "windows": {
   "file": "FoldingHubHelper.exe",
-  "sha256": "f7ebb872e4423c10d45d884daf4afb69ffbf4280f0ad73418b178a9b2349964e",
-  "size": 13230570
+  "sha256": "9c36697aac17b2a2637d976457cec6d304e1518ad0a5795149f8592397a36c48",
+  "size": 13231459
  }
 }
