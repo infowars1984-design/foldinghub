@@ -9,7 +9,7 @@ DOCK_PACKAGES = ["rdkit", "meeko", "gemmi", "scipy"]      # drug docking; AutoDo
 UV_BASE = "https://github.com/astral-sh/uv/releases/latest/download/"
 UV_FILES = {("Windows", "AMD64"): "uv-x86_64-pc-windows-msvc.zip", ("Linux", "x86_64"): "uv-x86_64-unknown-linux-gnu.tar.gz",
             ("Linux", "aarch64"): "uv-aarch64-unknown-linux-gnu.tar.gz"}
-APP_VERSION = "1.1.16"
+APP_VERSION = "1.1.17"
 UA = f"FoldingHubHelper/{APP_VERSION} (+https://foldinghub.org)"     # Cloudflare's Browser Integrity Check blocks the stock Python agent
 urllib.request.install_opener(urllib.request.build_opener())
 urllib.request._opener.addheaders = [("User-Agent", UA)]
@@ -191,6 +191,47 @@ def install_boltz(log):
         return True
     except Exception as e:
         log(f"Structure-job add-on failed: {e}")
+        return False
+
+KERNEL_PACKAGES = ["cuequivariance-torch", "cuequivariance-ops-torch-cu12"]      # NVIDIA's optional fast GPU code for Boltz (Linux only)
+
+def kernels_supported():
+    """NVIDIA only publishes the fast-kernel package for Linux on 64-bit Intel/AMD."""
+    return platform.system() == "Linux" and platform.machine() in ("x86_64", "AMD64")
+
+def kernels_installed():
+    """True when the app's private Python can import both parts of the fast-kernel package."""
+    try:
+        py = venv_python()
+        if not py.exists(): return False
+        p = subprocess.run([str(py), "-c", "import cuequivariance_torch, cuequivariance_ops_torch"], capture_output=True, text=True, creationflags=NOWIN, timeout=120)
+        return p.returncode == 0
+    except Exception:
+        return False
+
+def install_kernels(log):
+    """Adds NVIDIA's fast GPU code for structure jobs (Linux only). If it installs but does not import, it is removed again, so jobs keep using the standard code. Returns True on success."""
+    try:
+        if not kernels_supported():
+            log("The GPU speed-up is only available for Linux. NVIDIA does not publish it for Windows or Mac. Structure jobs still work here in Boltz's standard mode, just somewhat slower. Nothing was changed.")
+            return False
+        if not boltz_installed():
+            log("Add GPU structure jobs first, then add the speed-up.")
+            return False
+        uv = ensure_uv(log)
+        log("Adding the GPU speed-up (a few hundred MB)...")
+        if run_logged([uv, "pip", "install", "--python", venv_python()] + KERNEL_PACKAGES, log):
+            log("The speed-up did not install. Structure jobs keep using the standard mode. Copy the messages above and send them to the site owner.")
+            run_logged([uv, "pip", "uninstall", "--python", venv_python()] + KERNEL_PACKAGES, lambda m: None)
+            return False
+        if not kernels_installed():
+            log("The speed-up installed but could not be loaded on this computer, so it was removed again. Structure jobs keep using the standard mode.")
+            run_logged([uv, "pip", "uninstall", "--python", venv_python()] + KERNEL_PACKAGES, lambda m: None)
+            return False
+        log("GPU speed-up installed. Press Stop and then Start so the next structure job uses it.")
+        return True
+    except Exception as e:
+        log(f"GPU speed-up failed: {e}")
         return False
 
 def log_path():

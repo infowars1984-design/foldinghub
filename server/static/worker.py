@@ -775,13 +775,15 @@ def fix_boltz_cache(log=print, cache=None, windows=None, url=None):
         return False
 
 _BOLTZ_HELP = {}
+def kernels_present():
+    import importlib.util
+    try: return all(importlib.util.find_spec(m) is not None for m in ("cuequivariance_torch", "cuequivariance_ops_torch"))
+    except Exception: return False
+
 def boltz_extra_args(help_text=None, has_kernels=None):
     """Boltz 2.1+ uses the optional cuequivariance GPU kernels by default and crashes when that package is missing. Without it, ask for the
     plain code path (--no_kernels). Older Boltz versions do not have the flag, so it is only added when `boltz predict --help` lists it."""
-    import importlib.util
-    if has_kernels is None:
-        try: has_kernels = importlib.util.find_spec("cuequivariance_torch") is not None
-        except Exception: has_kernels = False
+    if has_kernels is None: has_kernels = kernels_present()
     if has_kernels: return []
     if help_text is None:
         if "t" not in _BOLTZ_HELP:
@@ -819,7 +821,15 @@ def work(a, wid, job):
         y = pathlib.Path(td) / "job.yaml"
         y.write_text(job["yaml"])
         out = pathlib.Path(td) / "out"
-        run_logged(["boltz", "predict", str(y), "--out_dir", str(out), "--use_msa_server"] + boltz_extra_args(), timeout=3 * 3600)
+        cmd = ["boltz", "predict", str(y), "--out_dir", str(out), "--use_msa_server"]
+        extra = boltz_extra_args()
+        try:
+            run_logged(cmd + extra, timeout=3 * 3600)
+        except RuntimeError:
+            if extra or not kernels_present(): raise
+            print("  The GPU speed-up did not work; trying once more in Boltz's standard mode.")
+            shutil.rmtree(out, ignore_errors=True)
+            run_logged(cmd + ["--no_kernels"], timeout=3 * 3600)
         zp = pathlib.Path(td) / "result.zip"
         with zipfile.ZipFile(zp, "w", zipfile.ZIP_DEFLATED) as z:
             for f in out.rglob("*"):

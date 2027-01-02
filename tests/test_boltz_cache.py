@@ -26,4 +26,22 @@ ok("a broken archive with no network is reported, not raised", W.fix_boltz_cache
 ok("no kernels package and a Boltz that has the flag: --no_kernels is added", W.boltz_extra_args("  --no_kernels  Whether to disable", has_kernels=False) == ["--no_kernels"])
 ok("kernels installed: nothing added", W.boltz_extra_args("  --no_kernels", has_kernels=True) == [])
 ok("an older Boltz without the flag: nothing added", W.boltz_extra_args("  --use_msa_server", has_kernels=False) == [])
+import types
+calls = []
+def fake_run(cmd, timeout, keep=60):
+    calls.append(list(cmd))
+    if "--no_kernels" not in cmd: raise RuntimeError("kernel crash")
+W_run, W_present, W_extra = W.run_logged, W.kernels_present, W.boltz_extra_args
+W.run_logged = fake_run; W.kernels_present = lambda: True; W.boltz_extra_args = lambda *a, **k: []
+W.fix_boltz_cache = lambda *a, **k: True
+try:
+    W.work(None, "w", {"yaml": "version: 1\nsequences:\n  - protein:\n      id: A\n      sequence: MKT\n", "id": 1, "name": "x"})
+except Exception as e:
+    pass
+ok("a failing fast-kernel run is retried once with --no_kernels", len(calls) == 2 and "--no_kernels" in calls[1] and "--no_kernels" not in calls[0])
+calls.clear(); W.kernels_present = lambda: False
+try: W.work(None, "w", {"yaml": "version: 1\nsequences:\n  - protein:\n      id: A\n      sequence: MKT\n", "id": 1, "name": "x"})
+except Exception: pass
+ok("without the speed-up installed a failure is not retried", len(calls) == 1)
+W.run_logged, W.kernels_present, W.boltz_extra_args = W_run, W_present, W_extra
 print(sum(res), "/", len(res), "passed")

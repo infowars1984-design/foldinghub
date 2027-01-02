@@ -117,6 +117,20 @@ def gui():
             root.after(0, lambda: boltz_btn.config(state="disabled" if ok else "normal", text="GPU structure jobs: installed" if ok else "Add GPU structure jobs (10 GB)"))
         threading.Thread(target=go, daemon=True).start()
     boltz_btn.config(command=do_boltz)
+    kern_btn = ttk.Button(bar2, text="Add GPU speed-up"); kern_btn.pack(side="left", padx=8)
+    def do_kern():
+        if not core.kernels_supported():
+            messagebox.showinfo("GPU speed-up", "NVIDIA only publishes the GPU speed-up for Linux, not for Windows or Mac. Structure jobs still work here in Boltz's standard mode, just somewhat slower. Nothing needs to be done."); return
+        if not messagebox.askyesno("Add GPU speed-up", "This adds NVIDIA's optional fast GPU code for structure jobs (a few hundred MB) to the app's own folder. If it does not work on this computer it is removed again. Continue?"): return
+        kern_btn.config(state="disabled", text="Installing...")
+        def go():
+            ok = core.install_kernels(log)
+            root.after(0, lambda: kern_btn.config(state="disabled" if ok else "normal", text="GPU speed-up: installed" if ok else "Add GPU speed-up"))
+        threading.Thread(target=go, daemon=True).start()
+    kern_btn.config(command=do_kern)
+    def kern_check():
+        if core.kernels_installed(): root.after(0, lambda: kern_btn.config(state="disabled", text="GPU speed-up: installed"))
+    threading.Thread(target=kern_check, daemon=True).start()
     def do_sendlog():
         if not messagebox.askyesno("Send log", "This sends the helper's log file (what this program has printed, with your user name removed from file paths) to the person running this site, to help fix a problem. It does not include your files or any personal data. Send it now?"): return
         threading.Thread(target=lambda: core.upload_log(server.get().strip(), log), daemon=True).start()

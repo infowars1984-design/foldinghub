@@ -113,6 +113,10 @@ ok("both import: no problem reported", C.boltz_problem() == "")
 C.subprocess.run = _run; C.venv_python = _vp
 
 ok("the missing-runtime message is recognised, other problems are not", C.needs_vc_runtime("PyTorch cannot start: x  On Windows this usually means the Microsoft Visual C++ runtime is missing or old.") and not C.needs_vc_runtime("Boltz or PyTorch could not be loaded: boom") and not C.needs_vc_runtime(""))
+ok("speed-up is only offered on 64-bit Linux", (lambda f: f("Linux", "x86_64") and not f("Windows", "AMD64") and not f("Darwin", "arm64"))(lambda sysn, mach: (setattr(C.platform, "system", lambda: sysn), setattr(C.platform, "machine", lambda: mach), C.kernels_supported())[2]))
+msgs = []
+C.platform.system = lambda: "Windows"
+ok("on Windows the speed-up install refuses with a plain message and changes nothing", C.install_kernels(msgs.append) is False and any("only available for Linux" in m for m in msgs))
 # ---- log upload
 os.environ["FOLDING_HUB_HOME"] = tempfile.mkdtemp()
 _home = pathlib.Path.home; fake_home = pathlib.Path(tempfile.mkdtemp()) / "davidsmith"; (fake_home / "FoldingHub").mkdir(parents=True)
