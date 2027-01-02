@@ -1,9 +1,9 @@
 {
- "version": "1.1.12",
- "notes": "Send log button for sharing the helper log with the site owner",
+ "version": "1.1.13",
+ "notes": "Fixes Boltz not being found when the helper starts structure jobs",
  "windows": {
   "file": "FoldingHubHelper.exe",
-  "sha256": "dc0613d2e1324cc2b82a8d4ae03dd66907c7b463ddbfd86ffbae6f6abe507edd",
-  "size": 13228294
+  "sha256": "aab05634ea1ccf54ebe0d22a24b488636f22bd8b0a11f9d8401a301b749a8cdd",
+  "size": 13228542
  }
 }
