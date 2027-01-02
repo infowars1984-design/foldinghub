@@ -718,6 +718,78 @@ def work_vina(a, wid, job):
         with open(zp, "rb") as fh:
             post_complete(a, job, wid, "{}", zp)
 
+BOLTZ_MOLS_URL = "https://huggingface.co/boltz-community/boltz-2/resolve/main/mols.tar"
+WIN_RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))}
+
+def fix_boltz_cache(log=print, cache=None, windows=None, url=None):
+    """Boltz unpacks its chemistry data (mols.tar) with tarfile.extractall, which stops at AUX.pkl on Windows because AUX is a reserved
+    device name there. The half-filled folder then makes every job fail with 'CCD component ALA not found'. This unpacks the archive
+    ourselves, skipping the few files Windows cannot store, so Boltz finds a complete folder and goes on to download its model weights.
+    Returns True when the data is in place."""
+    import tarfile, shutil, urllib.request
+    cache = pathlib.Path(cache) if cache else pathlib.Path.home() / ".boltz"
+    windows = (os.name == "nt") if windows is None else windows
+    mols, tar_path = cache / "mols", cache / "mols.tar"
+    if (mols / "ALA.pkl").exists():
+        return True
+    try:
+        cache.mkdir(parents=True, exist_ok=True)
+        if mols.exists():
+            log("  Boltz's chemistry data is incomplete; repairing it.")
+            shutil.rmtree(mols, ignore_errors=True)
+        def tar_ok():
+            try:
+                with tarfile.open(str(tar_path), "r") as t:
+                    for _ in t: pass
+                return True
+            except Exception:
+                return False
+        if not (tar_path.exists() and tar_ok()):
+            log("  Downloading Boltz's chemistry data (one time, about 2 GB)...")
+            req = urllib.request.Request(url or BOLTZ_MOLS_URL, headers={"User-Agent": "FoldingHubHelper"})
+            with urllib.request.urlopen(req, timeout=120) as r, open(tar_path, "wb") as out:
+                total, got, mark = int(r.headers.get("Content-Length") or 0), 0, 0
+                while True:
+                    b = r.read(1 << 20)
+                    if not b: break
+                    out.write(b); got += len(b)
+                    if total and got * 10 // total > mark:
+                        mark = got * 10 // total; log(f"    {mark * 10}%")
+        skipped = []
+        with tarfile.open(str(tar_path), "r") as t:
+            for m in t:
+                stem = os.path.basename(m.name).split(".")[0].upper()
+                if windows and stem in WIN_RESERVED:
+                    skipped.append(m.name); continue
+                try:
+                    t.extract(m, str(cache))
+                except Exception as e:
+                    skipped.append(m.name); log(f"    could not unpack {m.name}: {e}")
+        if skipped: log(f"  Left out {len(skipped)} file(s) Windows cannot store: {', '.join(skipped[:6])}")
+        if not (mols / "ALA.pkl").exists():
+            log("  The chemistry data is still incomplete."); return False
+        log("  Boltz chemistry data is ready.")
+        return True
+    except Exception as e:
+        log(f"  Could not repair Boltz's chemistry data: {e}")
+        return False
+
+_BOLTZ_HELP = {}
+def boltz_extra_args(help_text=None, has_kernels=None):
+    """Boltz 2.1+ uses the optional cuequivariance GPU kernels by default and crashes when that package is missing. Without it, ask for the
+    plain code path (--no_kernels). Older Boltz versions do not have the flag, so it is only added when `boltz predict --help` lists it."""
+    import importlib.util
+    if has_kernels is None:
+        try: has_kernels = importlib.util.find_spec("cuequivariance_torch") is not None
+        except Exception: has_kernels = False
+    if has_kernels: return []
+    if help_text is None:
+        if "t" not in _BOLTZ_HELP:
+            try: _BOLTZ_HELP["t"] = subprocess.run(["boltz", "predict", "--help"], capture_output=True, text=True, timeout=120, encoding="utf-8", errors="replace").stdout
+            except Exception: _BOLTZ_HELP["t"] = ""
+        help_text = _BOLTZ_HELP["t"]
+    return ["--no_kernels"] if "--no_kernels" in help_text else []
+
 def run_logged(cmd, timeout, keep=60):
     """Runs a program, prints what it says (so it reaches the window and helper.log) and, if it fails, raises an error that ends with the last lines it printed."""
     import collections, threading
@@ -742,11 +814,12 @@ def run_logged(cmd, timeout, keep=60):
 
 def work(a, wid, job):
     check_job(job["yaml"])
+    fix_boltz_cache(print)          # a no-op once Boltz's data folder is complete
     with tempfile.TemporaryDirectory() as td:
         y = pathlib.Path(td) / "job.yaml"
         y.write_text(job["yaml"])
         out = pathlib.Path(td) / "out"
-        run_logged(["boltz", "predict", str(y), "--out_dir", str(out), "--use_msa_server"], timeout=3 * 3600)
+        run_logged(["boltz", "predict", str(y), "--out_dir", str(out), "--use_msa_server"] + boltz_extra_args(), timeout=3 * 3600)
         zp = pathlib.Path(td) / "result.zip"
         with zipfile.ZipFile(zp, "w", zipfile.ZIP_DEFLATED) as z:
             for f in out.rglob("*"):
