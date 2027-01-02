@@ -718,14 +718,35 @@ def work_vina(a, wid, job):
         with open(zp, "rb") as fh:
             post_complete(a, job, wid, "{}", zp)
 
+def run_logged(cmd, timeout, keep=60):
+    """Runs a program, prints what it says (so it reaches the window and helper.log) and, if it fails, raises an error that ends with the last lines it printed."""
+    import collections, threading
+    tail = collections.deque(maxlen=keep)
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", bufsize=1,
+                         env={**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8"})
+    timer = threading.Timer(timeout, p.kill); timer.start()
+    try:
+        for line in p.stdout:
+            line = line.rstrip()
+            if not line: continue
+            tail.append(line)
+            if "it/s" in line or "s/it" in line or "%|" in line: continue       # progress bars would flood the log
+            print("    " + line[:300])
+        rc = p.wait()
+    finally:
+        timer.cancel()
+        if p.poll() is None: p.kill()
+    if rc != 0:
+        last = " | ".join(list(tail)[-6:])
+        raise RuntimeError(f"{os.path.basename(str(cmd[0]))} exited with code {rc}: {last[-240:]}")
+
 def work(a, wid, job):
     check_job(job["yaml"])
     with tempfile.TemporaryDirectory() as td:
         y = pathlib.Path(td) / "job.yaml"
         y.write_text(job["yaml"])
         out = pathlib.Path(td) / "out"
-        subprocess.run(["boltz", "predict", str(y), "--out_dir", str(out), "--use_msa_server"],
-                       check=True, timeout=3 * 3600)
+        run_logged(["boltz", "predict", str(y), "--out_dir", str(out), "--use_msa_server"], timeout=3 * 3600)
         zp = pathlib.Path(td) / "result.zip"
         with zipfile.ZipFile(zp, "w", zipfile.ZIP_DEFLATED) as z:
             for f in out.rglob("*"):
@@ -821,7 +842,7 @@ def main():
             except Exception as e:
                 print("  failed:", e)
                 requests.post(f"{a.server}/api/fail", timeout=30,
-                              json={"job_id": job["id"], "worker": wid, "error": str(e)[:400]})
+                              json={"job_id": job["id"], "worker": wid, "error": str(e)[-300:]})
         except KeyboardInterrupt:
             return
         except requests.RequestException as e:
