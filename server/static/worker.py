@@ -246,14 +246,35 @@ def scan_codes(codes, spec, chrom):
     rows.sort(key=lambda r: (r[0], r[2], r[3]))
     return rows
 
-def post_complete(a, job, wid, metrics, zp):
-    """Upload a finished result. If the site says 'slow down' (HTTP 429), wait and try again instead of failing the job."""
-    for attempt in range(8):
-        with open(zp, "rb") as fh:
-            r = requests.post(f"{a.server}/api/complete", timeout=600, data={"job_id": job["id"], "worker": wid, "metrics": metrics},
-                              files={"file": ("result.zip", fh)})
-        if r.status_code != 429: break
-        time.sleep(10 + 5 * attempt)
+UPLOAD_TRIES = 6
+UPLOAD_WAITS = (20, 40, 60, 90, 120)      # seconds between tries, about 5.5 minutes in all
+
+def post_complete(a, job, wid, metrics, zp, _sleep=time.sleep):
+    """Upload a finished result. The finished result is kept and the upload is tried again if the connection stalls
+    or the site answers with a server error (for example 524 from Cloudflare). If the site says 'slow down' (429), wait and try again.
+    A 400-level answer other than 429 is final. If an earlier try may have got through, 'not assigned to you' (409) means it did."""
+    r, tries = None, 0
+    while tries < UPLOAD_TRIES:
+        tries += 1
+        try:
+            with open(zp, "rb") as fh:
+                r = requests.post(f"{a.server}/api/complete", timeout=600, data={"job_id": job["id"], "worker": wid, "metrics": metrics},
+                                  files={"file": ("result.zip", fh)})
+        except (requests.ConnectionError, requests.Timeout) as e:
+            r = None
+            if tries >= UPLOAD_TRIES: raise
+            wait = UPLOAD_WAITS[min(tries - 1, len(UPLOAD_WAITS) - 1)]
+            print(f"  Upload did not go through ({type(e).__name__}); the result is kept. Trying again in {wait} s ({tries}/{UPLOAD_TRIES}).")
+            _sleep(wait); continue
+        if r.status_code == 429:
+            _sleep(10 + 5 * tries); continue
+        if r.status_code == 409 and tries > 1:
+            print("  The site already has this result from an earlier try."); return
+        if r.status_code >= 500 and tries < UPLOAD_TRIES:
+            wait = UPLOAD_WAITS[min(tries - 1, len(UPLOAD_WAITS) - 1)]
+            print(f"  The site answered {r.status_code}; the result is kept. Trying again in {wait} s ({tries}/{UPLOAD_TRIES}).")
+            _sleep(wait); continue
+        break
     r.raise_for_status()
 
 def work_crispr(a, wid, job):
