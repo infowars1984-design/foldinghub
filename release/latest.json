@@ -1,9 +1,9 @@
 {
- "version": "1.1.8",
- "notes": "Adds Start page, Top 100 and Restart buttons (1.1.9 withdrawn while a false virus warning is checked)",
+ "version": "1.1.10",
+ "notes": "Adds a button to set up GPU structure jobs; log file and network check",
  "windows": {
   "file": "FoldingHubHelper.exe",
-  "sha256": "54f044dd412507113984f47a788350b4667b19bddde022c45384291df3d4c59b",
-  "size": 13222454
+  "sha256": "a78b72562edcf20cb92b523728872600090bded49f10e4476b372ceb1d38246f",
+  "size": 13222328
  }
 }
