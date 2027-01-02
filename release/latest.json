@@ -1,9 +1,9 @@
 {
- "version": "1.1.15",
- "notes": "Boltz error messages now appear in the helper log and Send log",
+ "version": "1.1.16",
+ "notes": "Fixes Boltz structure jobs on Windows: repairs its data download and works without the optional GPU kernels",
  "windows": {
   "file": "FoldingHubHelper.exe",
-  "sha256": "071e6ae1dae3a8ba30ebe8afe6bec943b4d1cc0494bcfa5c04b5c8f206f3a193",
-  "size": 13228221
+  "sha256": "f7ebb872e4423c10d45d884daf4afb69ffbf4280f0ad73418b178a9b2349964e",
+  "size": 13230570
  }
 }
