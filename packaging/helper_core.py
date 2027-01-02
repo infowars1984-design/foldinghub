@@ -9,7 +9,7 @@ DOCK_PACKAGES = ["rdkit", "meeko", "gemmi", "scipy"]      # drug docking; AutoDo
 UV_BASE = "https://github.com/astral-sh/uv/releases/latest/download/"
 UV_FILES = {("Windows", "AMD64"): "uv-x86_64-pc-windows-msvc.zip", ("Linux", "x86_64"): "uv-x86_64-unknown-linux-gnu.tar.gz",
             ("Linux", "aarch64"): "uv-aarch64-unknown-linux-gnu.tar.gz"}
-APP_VERSION = "1.1.13"
+APP_VERSION = "1.1.14"
 UA = f"FoldingHubHelper/{APP_VERSION} (+https://foldinghub.org)"     # Cloudflare's Browser Integrity Check blocks the stock Python agent
 urllib.request.install_opener(urllib.request.build_opener())
 urllib.request._opener.addheaders = [("User-Agent", UA)]
@@ -158,6 +158,10 @@ def boltz_problem():
         return f"Boltz or PyTorch could not be loaded: {last}"
     except Exception as e:
         return f"Could not check Boltz and PyTorch: {e}"
+
+def needs_vc_runtime(problem):
+    """True when a boltz_problem() message is the missing Visual C++ runtime case (so the app can offer its 'Fix Windows runtime' button)."""
+    return "Visual C++" in (problem or "")
 
 def boltz_installed():
     """True when the app's private Python can import Boltz and PyTorch."""

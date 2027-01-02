@@ -112,6 +112,7 @@ C.subprocess.run = lambda *a, **k: _P(0)
 ok("both import: no problem reported", C.boltz_problem() == "")
 C.subprocess.run = _run; C.venv_python = _vp
 
+ok("the missing-runtime message is recognised, other problems are not", C.needs_vc_runtime("PyTorch cannot start: x  On Windows this usually means the Microsoft Visual C++ runtime is missing or old.") and not C.needs_vc_runtime("Boltz or PyTorch could not be loaded: boom") and not C.needs_vc_runtime(""))
 # ---- log upload
 os.environ["FOLDING_HUB_HOME"] = tempfile.mkdtemp()
 _home = pathlib.Path.home; fake_home = pathlib.Path(tempfile.mkdtemp()) / "davidsmith"; (fake_home / "FoldingHub").mkdir(parents=True)

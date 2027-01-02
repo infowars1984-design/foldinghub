@@ -113,6 +113,7 @@ def gui():
         boltz_btn.config(state="disabled", text="Installing (large download)...")
         def go():
             ok = core.install_boltz(log)
+            if not ok: show_vc_if_needed(core.boltz_problem())
             root.after(0, lambda: boltz_btn.config(state="disabled" if ok else "normal", text="GPU structure jobs: installed" if ok else "Add GPU structure jobs (10 GB)"))
         threading.Thread(target=go, daemon=True).start()
     boltz_btn.config(command=do_boltz)
@@ -120,13 +121,19 @@ def gui():
         if not messagebox.askyesno("Send log", "This sends the helper's log file (what this program has printed, with your user name removed from file paths) to the person running this site, to help fix a problem. It does not include your files or any personal data. Send it now?"): return
         threading.Thread(target=lambda: core.upload_log(server.get().strip(), log), daemon=True).start()
     ttk.Button(bar2, text="Send log", command=do_sendlog).pack(side="left", padx=8)
+    vc_btn = None
     if os.name == "nt":
         def do_vc():
             if not messagebox.askyesno("Fix Windows runtime", "Structure jobs need Microsoft's free Visual C++ runtime. This opens Microsoft's own download page (vc_redist.x64.exe, about 25 MB). Run the file it downloads, then restart this app.\n\nOpen the download now?"): return
             webbrowser.open(core.VC_REDIST_URL); log("Opened Microsoft's Visual C++ runtime download. Run it, then restart this app.")
-        ttk.Button(bar2, text="Fix Windows runtime", command=do_vc).pack(side="left", padx=8)
+        vc_btn = ttk.Button(bar2, text="Fix Windows runtime", command=do_vc)       # only shown when PyTorch fails with the missing-runtime error
+    def show_vc_if_needed(problem):
+        if vc_btn is not None and core.needs_vc_runtime(problem):
+            root.after(0, lambda: vc_btn.pack(side="left", padx=8))
     def boltz_check():
-        if core.boltz_installed(): root.after(0, lambda: boltz_btn.config(state="disabled", text="GPU structure jobs: installed"))
+        problem = core.boltz_problem()
+        if not problem: root.after(0, lambda: boltz_btn.config(state="disabled", text="GPU structure jobs: installed"))
+        else: show_vc_if_needed(problem)
     threading.Thread(target=boltz_check, daemon=True).start()
     upd = {"info": None}
     def do_update():
