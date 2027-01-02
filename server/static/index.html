@@ -23,6 +23,9 @@ h1{font-size:2rem;margin:0 0 4px;letter-spacing:-.01em}
 h2{font-size:1.15rem;margin:36px 0 10px}
 p,li{max-width:68ch}
 .sub{color:var(--mut);margin:0 0 24px}
+.who{margin:0 0 20px}
+.note{margin:14px 0}
+.note li{margin:6px 0}
 .sans,input,select,button,table{font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
 .card{background:var(--card);border:1px solid var(--line);padding:16px 18px}
 .bar{display:flex;height:14px;border:1px solid var(--line);background:var(--card)}
@@ -60,6 +63,7 @@ a{color:var(--que)}
 <main>
 <h1>Folding Hub</h1>
 <p class="sub">Volunteer computers predict 3D protein structures for rare genetic syndromes. Every job, finished or waiting, is listed below, and the results are free to download.</p>
+<p class="who"><b>Who can help:</b> almost any computer. You do not need a graphics card or any science background. Most people run CRISPR and drug-docking checks in the background, and computers with a large NVIDIA graphics card also run the structure predictions. Each job is done by two different computers and the answers must agree before a result is marked verified. Your own files and personal details are never used.</p>
 
 <p class="sans"><a href="/downloads.html"><b>Downloads and one-click setup</b></a> &nbsp; <a href="/leaderboard.html">Top 100 helpers</a> &nbsp; <a href="/analysis.html">Analyses</a> &nbsp; <a href="/reports.html">Condition reports</a> &nbsp; <a href="/summary.html">Target summaries</a> &nbsp; <a href="/guides.html">Guide finder</a> &nbsp; <a href="/scientists.html">For scientists</a> &nbsp; <a href="/submit.html">Add jobs</a> &nbsp; <a href="/structure.html">Protein viewer</a> &nbsp; <a href="/request.html">Request a job</a> &nbsp; <a href="/drugs.html">Approved drugs</a> &nbsp; <a href="/about.html">About and cite</a></p>
 <div class="tabs sans" role="tablist">
@@ -87,6 +91,13 @@ a{color:var(--que)}
   <div class="card" id="tier-b"><b>Tier B: NVIDIA, 8 to 16 GB</b><br>Runs small jobs, such as a single protein or a protein with a drug.<div class="dl"><a class="btn" data-os="win" href="/get/FoldingHubHelper.exe">Download for Windows</a><a class="btn" data-os="linux" href="/get/foldinghub-helper-linux">Download for Linux</a><a class="btn" data-os="mac" href="/get/install.sh">Download for Mac</a></div><small>Open the app, click <b>Set up</b> (a large first-time download), then <b>Start helping</b>.</small></div>
   <div class="card" id="tier-c"><b>Tier C: no suitable graphics card</b><br>Cannot run structure jobs, but <b>can run CRISPR checks</b> and drug docking with no graphics card (4 GB of memory or more).<div class="dl"><a class="btn" data-os="win" href="/get/FoldingHubHelper.exe">Download for Windows</a><a class="btn" data-os="linux" href="/get/foldinghub-helper-linux">Download for Linux</a><a class="btn" data-os="mac" href="/get/install.sh">Download for Mac</a></div><small>Open the app, set <b>Work on</b> to "CRISPR checks only", click <b>Set up</b> (a small download), then <b>Start helping</b>. <a href="https://foldingathome.org/start-folding/">Folding@home</a> is a separate project and does not use our job list.<span id="fahnote"></span></small></div>
 </div>
+<div class="card note" id="dl-note"><b>Before you install</b>
+<ul style="margin:6px 0 0;padding-left:1.2em">
+<li><b>Windows may show a warning.</b> The app is new and is not signed with a paid certificate, so Windows SmartScreen or Defender can say it is unrecognized. Only continue if you downloaded it from this site (foldinghub.org). On the SmartScreen screen, click <b>More info</b>, then <b>Run anyway</b>. If Defender removes the file, do not turn Defender off; write to us and we will help.</li>
+<li><b>You can check the code.</b> The whole project is open source (MIT license): <a href="https://github.com/infowars1984-design/foldinghub">github.com/infowars1984-design/foldinghub</a>. The app only downloads jobs made of public gene and protein sequences and sends back results. It never reads your documents.</li>
+<li><b>Windows, Mac and Linux.</b> The buttons above show the one for your system (on a phone, all three). Windows is the best tested. On a phone or tablet, open this page on a computer to install.</li>
+<li><b>Stop any time.</b> Close the app or uninstall it. Unfinished jobs simply go back in the queue.</li>
+</ul></div>
 <p><b>Advanced, without the app:</b> to run jobs yourself (tiers A and B), install Python and Boltz, then download <a href="/worker.py">worker.py</a> and run:</p>
 <pre>pip install requests psutil boltz
 python worker.py --scan            # exact check of your computer
@@ -110,6 +121,14 @@ python worker.py --server <span id="origin"></span> --syndrome PWS</pre>
 <p class="sans" id="count" style="color:var(--mut);font-size:.85rem"></p>
 </section>
 
+<h2>What has been produced so far</h2>
+<p>As of 1 January 2027, with links to the full details:</p>
+<ul>
+<li><b>CRISPR guide checks</b> for genes in the Prader-Willi region (chromosome 15q11-q13). Each guide was searched against the whole human genome by two computers, and 14 MAGEL2 guides matched the public CRISPOR tool's off-target counts exactly.</li>
+<li><b>RNA folding</b> of the region's small nucleolar RNAs (SNORD116, SNORD115 and others), each verified by two computers.</li>
+<li><b>Protein structure predictions</b> (Boltz) for MAGEL2 and its partner proteins are running now. The first ones are in the Jobs tab. They are single-computer predictions for now, not yet double-checked, and the interface scores so far are low, so treat them as ideas for a lab, not findings.</li>
+</ul>
+<p class="sans"><a href="/analysis.html">Analyses</a> &nbsp; <a href="/reports.html">Condition reports</a> &nbsp; <a href="/summary.html">Target summaries</a></p>
 <h2>Read results with care</h2>
 <p>These are computer predictions. Structure and drug-binding scores can look confident when they are wrong, so treat them as ideas for a lab to test. They are not medical information. Jobs marked <b>Control</b> are known binders and decoys that show whether the scores mean anything. Do not upload personal or medical data.</p>
 <p class="sans" style="margin-top:40px"><a href="/privacy.html">Privacy and data</a></p>
