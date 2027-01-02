@@ -1,9 +1,9 @@
 {
- "version": "1.1.18",
- "notes": "Structure jobs matched to your computer memory; a finished Boltz result is kept if Boltz only runs out of memory while closing down",
+ "version": "1.1.19",
+ "notes": "If the connection stalls during an upload, the helper keeps the finished result and tries again for a few minutes instead of discarding it",
  "windows": {
   "file": "FoldingHubHelper.exe",
-  "sha256": "6c45a48d8b97e960ab0a419ae1a9d315c90b13d6cc67f489960f1004d155df15",
-  "size": 13232471
+  "sha256": "3ace3b9a5c7af3483417a17e88d3baf173247faeeaa244dc1e86fc19453b88f8",
+  "size": 13233369
  }
 }
