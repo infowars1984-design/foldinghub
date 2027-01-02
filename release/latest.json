@@ -1,9 +1,9 @@
 {
- "version": "1.1.11",
- "notes": "Clearer Boltz setup errors and a Fix Windows runtime button",
+ "version": "1.1.12",
+ "notes": "Send log button for sharing the helper log with the site owner",
  "windows": {
   "file": "FoldingHubHelper.exe",
-  "sha256": "8ba78a0058ae3021f3f1e7bb63f5a6f9520d2c74c08e6938f2dcf1af1b860c99",
-  "size": 13225473
+  "sha256": "dc0613d2e1324cc2b82a8d4ae03dd66907c7b463ddbfd86ffbae6f6abe507edd",
+  "size": 13228294
  }
 }
