@@ -1,9 +1,9 @@
 {
- "version": "1.1.17",
- "notes": "Optional GPU speed-up button for Linux, with automatic fallback if it fails",
+ "version": "1.1.18",
+ "notes": "Structure jobs matched to your computer memory; a finished Boltz result is kept if Boltz only runs out of memory while closing down",
  "windows": {
   "file": "FoldingHubHelper.exe",
-  "sha256": "9c36697aac17b2a2637d976457cec6d304e1518ad0a5795149f8592397a36c48",
-  "size": 13231459
+  "sha256": "6c45a48d8b97e960ab0a419ae1a9d315c90b13d6cc67f489960f1004d155df15",
+  "size": 13232471
  }
 }
