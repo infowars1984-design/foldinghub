@@ -1,7 +1,7 @@
 ; Inno Setup script: makes FoldingHubHelper-Setup.exe from the built FoldingHubHelper.exe. Installs for the current user (no admin needed).
 [Setup]
 AppName=Folding Hub Helper
-AppVersion=1.1.12
+AppVersion=1.1.13
 AppPublisher=Folding Hub
 DefaultDirName={localappdata}\Programs\FoldingHubHelper
 DefaultGroupName=Folding Hub

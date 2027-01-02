@@ -773,6 +773,8 @@ def main():
         print("CRISPR checks: " + ("yes (no graphics card needed)" if crispr_ok else "no (install numpy and use a computer with 4 GB or more of memory)"))
         print("Drug docking: " + ("yes (no graphics card needed)" if vina_packages_ok() and find_vina() and crispr_ok_ram(h) else "not yet (needs rdkit and meeko, which the setup installs, and a 64-bit Windows, Linux or macOS computer)"))
         sys.exit(3 if t == "C" else 0)     # 3 = no structure jobs here; the installers then set up CPU work (CRISPR checks, docking) only
+    here = os.path.dirname(os.path.abspath(sys.executable))       # the helper runs this with its own venv's python; the boltz program sits beside it
+    os.environ["PATH"] = here + os.pathsep + os.environ.get("PATH", "")
     boltz_ok = t != "C" and shutil.which("boltz") is not None
     if a.work == "boltz":
         if t == "C": sys.exit(3)
