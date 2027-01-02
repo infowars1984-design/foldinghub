@@ -1,6 +1,6 @@
 """Folding Hub Helper: a small program that lends your computer to rare disease research.
 Window version by default. `--cli scan | install | run` works without a window."""
-import sys, queue, webbrowser, threading
+import os, sys, queue, webbrowser, threading
 import helper_core as core
 import autostart
 APP_NAME = "Folding Hub Helper"
@@ -116,6 +116,11 @@ def gui():
             root.after(0, lambda: boltz_btn.config(state="disabled" if ok else "normal", text="GPU structure jobs: installed" if ok else "Add GPU structure jobs (10 GB)"))
         threading.Thread(target=go, daemon=True).start()
     boltz_btn.config(command=do_boltz)
+    if os.name == "nt":
+        def do_vc():
+            if not messagebox.askyesno("Fix Windows runtime", "Structure jobs need Microsoft's free Visual C++ runtime. This opens Microsoft's own download page (vc_redist.x64.exe, about 25 MB). Run the file it downloads, then restart this app.\n\nOpen the download now?"): return
+            webbrowser.open(core.VC_REDIST_URL); log("Opened Microsoft's Visual C++ runtime download. Run it, then restart this app.")
+        ttk.Button(bar2, text="Fix Windows runtime", command=do_vc).pack(side="left", padx=8)
     def boltz_check():
         if core.boltz_installed(): root.after(0, lambda: boltz_btn.config(state="disabled", text="GPU structure jobs: installed"))
     threading.Thread(target=boltz_check, daemon=True).start()

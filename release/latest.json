@@ -1,9 +1,9 @@
 {
- "version": "1.1.10",
- "notes": "Adds a button to set up GPU structure jobs; log file and network check",
+ "version": "1.1.11",
+ "notes": "Clearer Boltz setup errors and a Fix Windows runtime button",
  "windows": {
   "file": "FoldingHubHelper.exe",
-  "sha256": "a78b72562edcf20cb92b523728872600090bded49f10e4476b372ceb1d38246f",
-  "size": 13222328
+  "sha256": "8ba78a0058ae3021f3f1e7bb63f5a6f9520d2c74c08e6938f2dcf1af1b860c99",
+  "size": 13225473
  }
 }

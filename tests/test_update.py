@@ -90,10 +90,27 @@ ok("not enough disk space: the structure add-on refuses", C.install_boltz(msgs.a
 calls = []
 C.scan = lambda: {"gpu": "RTX 3090", "vram_gb": 24, "tier": "A", "message": "", "driver": "575.1", "driver_note": "", "disk_gb": 100}
 _ic = C.install_components; C.install_components = lambda log, **k: (calls.append(k), True)[1]
-_bi = C.boltz_installed; C.boltz_installed = lambda: True
+_bi = C.boltz_problem; C.boltz_problem = lambda: ""
 msgs = []
+ok("Microsoft runtime link points at Microsoft", C.VC_REDIST_URL.startswith("https://aka.ms/") and C.VC_REDIST_URL.endswith("vc_redist.x64.exe"))
 ok("good card and driver: it runs the full (not light) setup and reports success", C.install_boltz(msgs.append) is True and calls == [{"light": False}] and any("installed" in m for m in msgs))
-C.install_components = _ic; C.boltz_installed = _bi; C.scan = _scan
+C.install_components = _ic; C.boltz_problem = _bi; C.scan = _scan
+
+class _P:
+    def __init__(s, rc, so="", se=""): s.returncode, s.stdout, s.stderr = rc, so, se
+_run = C.subprocess.run
+_vp = C.venv_python
+class _Py:
+    def exists(s): return True
+    def __str__(s): return "py"
+C.venv_python = lambda: _Py()
+C.subprocess.run = lambda *a, **k: _P(1, "", "Traceback\nOSError: [WinError 1114] A dynamic link library (DLL) initialization routine failed. Error loading c10.dll")
+ok("PyTorch DLL error 1114 gets a plain hint about the Windows runtime", "Visual C++" in C.boltz_problem() and "Fix Windows runtime" in C.boltz_problem())
+C.subprocess.run = lambda *a, **k: _P(1, "", "ModuleNotFoundError: No module named 'boltz'")
+ok("any other import error is shown as it is", "No module named 'boltz'" in C.boltz_problem())
+C.subprocess.run = lambda *a, **k: _P(0)
+ok("both import: no problem reported", C.boltz_problem() == "")
+C.subprocess.run = _run; C.venv_python = _vp
 
 # ---- site links and restart
 ok("site address with no scheme gets https", C.site_url("foldinghub.org", "/leaderboard.html") == "https://foldinghub.org/leaderboard.html")

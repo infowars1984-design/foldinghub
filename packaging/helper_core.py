@@ -9,7 +9,7 @@ DOCK_PACKAGES = ["rdkit", "meeko", "gemmi", "scipy"]      # drug docking; AutoDo
 UV_BASE = "https://github.com/astral-sh/uv/releases/latest/download/"
 UV_FILES = {("Windows", "AMD64"): "uv-x86_64-pc-windows-msvc.zip", ("Linux", "x86_64"): "uv-x86_64-unknown-linux-gnu.tar.gz",
             ("Linux", "aarch64"): "uv-aarch64-unknown-linux-gnu.tar.gz"}
-APP_VERSION = "1.1.10"
+APP_VERSION = "1.1.11"
 UA = f"FoldingHubHelper/{APP_VERSION} (+https://foldinghub.org)"     # Cloudflare's Browser Integrity Check blocks the stock Python agent
 urllib.request.install_opener(urllib.request.build_opener())
 urllib.request._opener.addheaders = [("User-Agent", UA)]
@@ -142,13 +142,26 @@ def install_rna(log):
         log(f"RNA add-on failed: {e}")
         return False
 
-def boltz_installed():
-    """True when the app's private Python can import Boltz and PyTorch."""
+VC_REDIST_URL = "https://aka.ms/vs/17/release/vc_redist.x64.exe"     # Microsoft's own download for the Visual C++ runtime PyTorch needs on Windows
+
+def boltz_problem():
+    """'' when Boltz and PyTorch both load in the app's private Python, otherwise one line saying what is wrong."""
     try:
         py = venv_python()
-        return py.exists() and subprocess.run([str(py), "-c", "import boltz, torch"], capture_output=True, creationflags=NOWIN, timeout=120).returncode == 0
-    except Exception:
-        return False
+        if not py.exists(): return "Setup has not been done yet."
+        p = subprocess.run([str(py), "-c", "import boltz, torch"], capture_output=True, text=True, creationflags=NOWIN, timeout=180)
+        if p.returncode == 0: return ""
+        err = (p.stdout + p.stderr).strip().splitlines()
+        last = err[-1] if err else "unknown error"
+        if "1114" in last or "c10.dll" in last or "DLL load failed" in last:
+            return f"PyTorch cannot start: {last}  On Windows this usually means the Microsoft Visual C++ runtime is missing or old. Click 'Fix Windows runtime', install it, then restart this app."
+        return f"Boltz or PyTorch could not be loaded: {last}"
+    except Exception as e:
+        return f"Could not check Boltz and PyTorch: {e}"
+
+def boltz_installed():
+    """True when the app's private Python can import Boltz and PyTorch."""
+    return boltz_problem() == ""
 
 def install_boltz(log):
     """Adds GPU structure jobs (GPU PyTorch + Boltz, about 10 GB) to the app's private Python, creating it if needed. Returns True on success."""
@@ -166,8 +179,9 @@ def install_boltz(log):
         if not install_components(log, light=False):
             log("The structure-job add-on did not install. Copy the messages above and send them to the site owner.")
             return False
-        if not boltz_installed():
-            log("Installed, but Boltz or PyTorch could not be loaded. Copy the messages above and send them to the site owner.")
+        prob = boltz_problem()
+        if prob:
+            log("Installed, but it does not work yet. " + prob)
             return False
         log("GPU structure jobs are installed. If the helper is running, press Stop and then Start (with the work type set to Automatic or Structures) so it can take them.")
         return True
